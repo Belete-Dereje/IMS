@@ -1,5 +1,8 @@
 var builder = WebApplication.CreateBuilder(args);
 
+// Load per-developer local settings (connection string, secrets) ignored by Git.
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+
 // Add services to the container.
 
 builder.Services.AddControllers();
