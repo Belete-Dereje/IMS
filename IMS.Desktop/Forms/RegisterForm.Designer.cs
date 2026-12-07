@@ -1,4 +1,4 @@
-﻿namespace IMS
+namespace IMS
 {
     partial class RegisterForm
     {
@@ -91,6 +91,7 @@
             btnCreateAccount.TabIndex = 11;
             btnCreateAccount.Text = "Register";
             btnCreateAccount.UseVisualStyleBackColor = false;
+            btnCreateAccount.Click += btnCreateAccount_Click;
             // 
             // txtConfirmPassword
             // 
