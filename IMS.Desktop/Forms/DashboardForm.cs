@@ -43,12 +43,12 @@ namespace IMS
 
         private void btnProducts_Click(object sender, EventArgs e)
         {
-            ShowPage(new ProductsForm());
+            ShowPage(new ProductsForm(_apiClient));
         }
 
         private void btnCategories_Click(object sender, EventArgs e)
         {
-            ShowPage(new CatagoriesForm());
+            ShowPage(new CatagoriesForm(_apiClient));
         }
 
         private void btnDashboard_Click(object sender, EventArgs e)
@@ -174,7 +174,7 @@ namespace IMS
 
         private void btnSuppliers_Click(object sender, EventArgs e)
         {
-            ShowPage(new SuppliersForm());
+            ShowPage(new SuppliersForm(_apiClient));
         }
 
         private void btnStockOut_Click(object sender, EventArgs e)

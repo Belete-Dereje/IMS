@@ -1,37 +1,339 @@
-﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
-using System.Text;
-using System.Windows.Forms;
+﻿using IMS.Desktop.Models;
+using IMS.Desktop.Services;
 
 namespace IMS
 {
     public partial class ProductsForm : Form
     {
-        private string editingProductCode = "";
-        public ProductsForm()
+        private readonly ApiClient _apiClient;
+        private readonly List<ProductDto> _products = new();
+        private readonly List<CategoryDto> _categories = new();
+        private readonly List<SupplierDto> _suppliers = new();
+        private ProductDto? _productBeingEdited;
+
+        public ProductsForm() : this(new ApiClient())
+        {
+        }
+
+        public ProductsForm(ApiClient apiClient)
         {
             InitializeComponent();
+            _apiClient = apiClient;
+        }
 
-            // Load shared categories
-            cmbCategory.DataSource = InventoryData.Categories;
+        private async void ProductsForm_Load(object? sender, EventArgs e)
+        {
+            await LoadCatalogDataAsync();
+        }
 
-            // Load registered suppliers
-            cmbSupplier.DisplayMember = "SupplierName";
-            cmbSupplier.ValueMember = "SupplierCode";
-            cmbSupplier.DataSource = InventoryData.Suppliers;
-            // Display the saved in-memory products
-            RefreshProductList();
+        private async Task LoadCatalogDataAsync()
+        {
+            SetBusy(true);
+
+            try
+            {
+                Task<List<CategoryDto>> categoriesTask = _apiClient.GetCategoriesAsync();
+                Task<List<SupplierDto>> suppliersTask = _apiClient.GetSuppliersAsync();
+                Task<List<ProductDto>> productsTask = _apiClient.GetProductsAsync();
+
+                await Task.WhenAll(categoriesTask, suppliersTask, productsTask);
+
+                _categories.Clear();
+                _categories.AddRange(await categoriesTask);
+
+                _suppliers.Clear();
+                _suppliers.AddRange(await suppliersTask);
+
+                _products.Clear();
+                _products.AddRange(await productsTask);
+
+                BindCategoryComboBox();
+                BindSupplierComboBox();
+                RefreshProductList();
+            }
+            catch (Exception ex)
+            {
+                ApiErrorDialog.Show("load products, categories, and suppliers", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private void BindCategoryComboBox()
+        {
+            cmbCategory.DataSource = null;
+            cmbCategory.DisplayMember = nameof(CategoryDto.Name);
+            cmbCategory.ValueMember = nameof(CategoryDto.Id);
+            cmbCategory.DataSource = _categories;
+
+            if (cmbCategory.Items.Count > 0)
+            {
+                cmbCategory.SelectedIndex = -1;
+            }
+        }
+
+        private void BindSupplierComboBox()
+        {
+            cmbSupplier.DataSource = null;
+            cmbSupplier.DisplayMember = nameof(SupplierDto.SupplierName);
+            cmbSupplier.ValueMember = nameof(SupplierDto.Id);
+            cmbSupplier.DataSource = _suppliers;
+
+            if (cmbSupplier.Items.Count > 0)
+            {
+                cmbSupplier.SelectedIndex = -1;
+            }
         }
 
         private void numPurchaseCost_ValueChanged(object sender, EventArgs e)
         {
-
         }
 
         private void btnClear_Click(object sender, EventArgs e)
+        {
+            ClearProductForm();
+        }
+
+        private async void btnAddProduct_Click(object? sender, EventArgs e)
+        {
+            string code = txtProductCode.Text.Trim();
+            string name = txtProductName.Text.Trim();
+
+            if (code == "" || name == "")
+            {
+                MessageBox.Show("Please enter the Product Code and Product Name.");
+                return;
+            }
+
+            if (cmbCategory.SelectedItem is not CategoryDto selectedCategory)
+            {
+                MessageBox.Show("Please select a Category.");
+                return;
+            }
+
+            if (cmbUnit.SelectedItem is not string unit)
+            {
+                MessageBox.Show("Please select a Unit.");
+                return;
+            }
+
+            if (cmbSupplier.SelectedItem is not SupplierDto selectedSupplier)
+            {
+                MessageBox.Show("Please select a supplier.");
+                return;
+            }
+
+            bool codeExists = _products.Any(product =>
+                product.Id != _productBeingEdited?.Id &&
+                product.ProductCode.Equals(
+                    code, StringComparison.OrdinalIgnoreCase));
+
+            if (codeExists)
+            {
+                MessageBox.Show("This product code already exists.");
+                return;
+            }
+
+            SetBusy(true);
+
+            try
+            {
+                var request = new SaveProductDto
+                {
+                    ProductCode = code,
+                    ProductName = name,
+                    CategoryId = selectedCategory.Id,
+                    SupplierId = selectedSupplier.Id,
+                    Unit = unit,
+                    PurchaseCost = numPurchaseCost.Value,
+                    SellingPrice = numSellingPrice.Value,
+                    Quantity = (int)numInitialQuantity.Value,
+                    MinimumStock = (int)numMinimumStock.Value
+                };
+
+                bool isUpdating = _productBeingEdited != null;
+
+                if (_productBeingEdited == null)
+                {
+                    ProductDto created = await _apiClient.CreateProductAsync(request);
+                    _products.Add(created);
+                }
+                else
+                {
+                    ProductDto updated = await _apiClient.UpdateProductAsync(
+                        _productBeingEdited.Id,
+                        request);
+
+                    int index = _products.FindIndex(
+                        product => product.Id == updated.Id);
+
+                    if (index >= 0)
+                    {
+                        _products[index] = updated;
+                    }
+                }
+
+                RefreshProductList();
+
+                MessageBox.Show(
+                    isUpdating
+                        ? "Product updated successfully!"
+                        : "Product added successfully!",
+                    "Inventory Management System");
+
+                ClearProductForm();
+            }
+            catch (Exception ex)
+            {
+                ApiErrorDialog.Show("save the product", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private void btnEditProduct_Click(object sender, EventArgs e)
+        {
+            if (lvProducts.SelectedItems.Count == 0)
+            {
+                MessageBox.Show("Please select a product first.");
+                return;
+            }
+
+            if (lvProducts.SelectedItems[0].Tag is not ProductDto product)
+            {
+                MessageBox.Show("Product not found.");
+                return;
+            }
+
+            txtProductCode.Text = product.ProductCode;
+            txtProductName.Text = product.ProductName;
+
+            _productBeingEdited = product;
+            btnAddProduct.Text = "Update Product";
+
+            cmbCategory.SelectedValue = product.CategoryId;
+            cmbUnit.SelectedItem = product.Unit;
+
+            if (product.SupplierId.HasValue)
+            {
+                cmbSupplier.SelectedValue = product.SupplierId.Value;
+            }
+            else
+            {
+                cmbSupplier.SelectedIndex = -1;
+            }
+
+            numPurchaseCost.Value = product.PurchaseCost;
+            numSellingPrice.Value = product.SellingPrice;
+            numInitialQuantity.Value = product.Quantity;
+            numMinimumStock.Value = product.MinimumStock;
+
+            MessageBox.Show("Product details loaded into the form.");
+        }
+
+        private async void btnDeleteProduct_Click(object? sender, EventArgs e)
+        {
+            if (lvProducts.SelectedItems.Count == 0)
+            {
+                MessageBox.Show("Please select a product to delete.");
+                return;
+            }
+
+            if (lvProducts.SelectedItems[0].Tag is not ProductDto product)
+            {
+                MessageBox.Show("Product not found.");
+                return;
+            }
+
+            DialogResult answer = MessageBox.Show(
+                "Are you sure you want to delete this product?",
+                "Confirm Delete",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+
+            if (answer != DialogResult.Yes)
+            {
+                return;
+            }
+
+            SetBusy(true);
+
+            try
+            {
+                await _apiClient.DeleteProductAsync(product.Id);
+
+                _products.RemoveAll(item => item.Id == product.Id);
+
+                if (_productBeingEdited?.Id == product.Id)
+                {
+                    ClearProductForm();
+                }
+
+                RefreshProductList();
+
+                MessageBox.Show("Product deleted successfully.");
+            }
+            catch (Exception ex)
+            {
+                ApiErrorDialog.Show("delete the product", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private void txtSearchProducts_TextChanged(object sender, EventArgs e)
+        {
+            RefreshProductList();
+        }
+
+        private void RefreshProductList()
+        {
+            string searchText = txtSearchProducts.Text.Trim();
+
+            lvProducts.Items.Clear();
+
+            foreach (ProductDto product in _products)
+            {
+                if (product.ProductCode.IndexOf(
+                        searchText, StringComparison.OrdinalIgnoreCase) < 0 &&
+                    product.ProductName.IndexOf(
+                        searchText, StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    continue;
+                }
+
+                ListViewItem item = new ListViewItem(product.ProductCode)
+                {
+                    Tag = product
+                };
+
+                item.SubItems.Add(product.ProductName);
+                item.SubItems.Add(product.CategoryName);
+                item.SubItems.Add(product.Quantity.ToString());
+                item.SubItems.Add(product.Unit);
+                item.SubItems.Add(product.SellingPrice.ToString("0.00"));
+
+                string status = product.Quantity <= product.MinimumStock
+                    ? "Low Stock"
+                    : "In Stock";
+
+                item.SubItems.Add(status);
+
+                item.SubItems.Add(string.IsNullOrWhiteSpace(product.SupplierName)
+                    ? "Not assigned"
+                    : product.SupplierName);
+
+                lvProducts.Items.Add(item);
+            }
+        }
+
+        private void ClearProductForm()
         {
             txtProductCode.Clear();
             txtProductName.Clear();
@@ -45,269 +347,30 @@ namespace IMS
             numInitialQuantity.Value = 0;
             numMinimumStock.Value = 0;
 
-            editingProductCode = "";
+            _productBeingEdited = null;
             btnAddProduct.Text = "Add Product";
-        }
-
-        private void btnAddProduct_Click(object sender, EventArgs e)
-        {
-            string code = txtProductCode.Text.Trim();
-            string name = txtProductName.Text.Trim();
-
-            if (code == "" || name == "")
-            {
-                MessageBox.Show("Please enter the Product Code and Product Name.");
-                return;
-            }
-
-            if (cmbCategory.SelectedIndex == -1 ||
-                cmbUnit.SelectedIndex == -1)
-            {
-                MessageBox.Show("Please select a Category and Unit.");
-                return;
-            }
-
-            // Check that a supplier is selected
-            if (cmbSupplier.SelectedItem == null)
-            {
-                MessageBox.Show("Please select a supplier.");
-                return;
-            }
-
-            // Get the selected supplier
-            Supplier selectedSupplier = (Supplier)cmbSupplier.SelectedItem;
-
-            // Find the product currently being edited, if any.
-            Product productBeingEdited = null;
-
-            if (editingProductCode != "")
-            {
-                productBeingEdited = InventoryData.Products.Find(
-                    p => p.ProductCode.Equals(
-                        editingProductCode,
-                        StringComparison.OrdinalIgnoreCase));
-
-                if (productBeingEdited == null)
-                {
-                    MessageBox.Show("The product being edited was not found.");
-                    return;
-                }
-            }
-
-            // Check for duplicate product codes.
-            foreach (Product existingProduct in InventoryData.Products)
-            {
-                if (existingProduct.ProductCode.Equals(
-                        code, StringComparison.OrdinalIgnoreCase)
-                    && !ReferenceEquals(existingProduct, productBeingEdited))
-                {
-                    MessageBox.Show("This product code already exists.");
-                    return;
-                }
-            }
-
-            bool isUpdating = productBeingEdited != null;
-            Product product;
-
-            if (isUpdating)
-            {
-                // Update the existing product.
-                product = productBeingEdited;
-                product.ProductCode = code;
-                product.ProductName = name;
-                product.Category = cmbCategory.SelectedItem.ToString();
-                product.Unit = cmbUnit.SelectedItem.ToString();
-                product.SupplierCode = selectedSupplier.SupplierCode;
-                product.PurchaseCost = numPurchaseCost.Value;
-                product.SellingPrice = numSellingPrice.Value;
-                product.Quantity = (int)numInitialQuantity.Value;
-                product.MinimumStock = (int)numMinimumStock.Value;
-            }
-            else
-            {
-                // Create a new product.
-                product = new Product
-                {
-                    ProductCode = code,
-                    ProductName = name,
-                    Category = cmbCategory.SelectedItem.ToString(),
-                    Unit = cmbUnit.SelectedItem.ToString(),
-                    SupplierCode = selectedSupplier.SupplierCode,
-                    PurchaseCost = numPurchaseCost.Value,
-                    SellingPrice = numSellingPrice.Value,
-                    Quantity = (int)numInitialQuantity.Value,
-                    MinimumStock = (int)numMinimumStock.Value
-                };
-
-                InventoryData.Products.Add(product);
-            }
-            
-
-            // Find the existing row when updating.
-            RefreshProductList();
-
-            MessageBox.Show(
-                isUpdating
-                    ? "Product updated successfully!"
-                    : "Product added successfully!",
-                "Inventory Management System");
-
-            // Return the form to Add Product mode.
-            editingProductCode = "";
-            btnAddProduct.Text = "Add Product";
-
-            btnClear.PerformClick();
-        }
-
-        private void btnEditProduct_Click(object sender, EventArgs e)
-        {
-            if (lvProducts.SelectedItems.Count == 0)
-            {
-                MessageBox.Show("Please select a product first.");
-                return;
-            }
-
-            string selectedCode = lvProducts.SelectedItems[0].Text;
-
-            Product product = InventoryData.Products.Find(
-                 p => p.ProductCode.Equals(selectedCode, StringComparison.OrdinalIgnoreCase));
-
-            if (product == null)
-            {
-                MessageBox.Show("Product not found.");
-                return;
-            }
-
-            txtProductCode.Text = product.ProductCode;
-            txtProductName.Text = product.ProductName;
-
-            editingProductCode = product.ProductCode;
-            btnAddProduct.Text = "Update Product";
-
-            cmbCategory.SelectedItem = product.Category;
-            cmbUnit.SelectedItem = product.Unit;
-            cmbSupplier.SelectedValue = product.SupplierCode;
-
-            numPurchaseCost.Value = product.PurchaseCost;
-            numSellingPrice.Value = product.SellingPrice;
-            numInitialQuantity.Value = product.Quantity;
-            numMinimumStock.Value = product.MinimumStock;
-
-            MessageBox.Show("Product details loaded into the form.");
-        }
-
-        private void btnDeleteProduct_Click(object sender, EventArgs e)
-        {
-            // Check whether a product is selected
-            if (lvProducts.SelectedItems.Count == 0)
-            {
-                MessageBox.Show("Please select a product to delete.");
-                return;
-            }
-
-            // Get the selected product code
-            ListViewItem selectedItem = lvProducts.SelectedItems[0];
-            string code = selectedItem.Text;
-
-            // Ask for confirmation
-            DialogResult answer = MessageBox.Show(
-                "Are you sure you want to delete this product?",
-                "Confirm Delete",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question);
-
-            if (answer == DialogResult.No)
-            {
-                return;
-            }
-
-            // Find the product in shared memory
-            Product product = InventoryData.Products.Find(
-                p => p.ProductCode.Equals(
-                    code, StringComparison.OrdinalIgnoreCase));
-
-            if (product == null)
-            {
-                MessageBox.Show("Product not found.");
-                return;
-            }
-
-            // Remove the product from memory and the table
-            InventoryData.Products.Remove(product);
-            selectedItem.Remove();
-
-            // Clear the form if this product was being edited
-            if (editingProductCode.Equals(
-                code, StringComparison.OrdinalIgnoreCase))
-            {
-                btnClear.PerformClick();
-            }
-
-            MessageBox.Show("Product deleted successfully.");
-        }
-
-        private void txtSearchProducts_TextChanged(object sender, EventArgs e)
-        {
-            RefreshProductList();
-        }
-        private void RefreshProductList()
-        {
-            string searchText = txtSearchProducts.Text.Trim();
-
-            // Clear the current table
-            lvProducts.Items.Clear();
-
-            // Check every product
-            foreach (Product product in InventoryData.Products)
-            {
-                // Search by product code or product name
-                if (product.ProductCode.IndexOf(
-                        searchText, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    product.ProductName.IndexOf(
-                        searchText, StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    // Find the supplier name
-                    string supplierName = "Not assigned";
-
-                    foreach (Supplier supplier in InventoryData.Suppliers)
-                    {
-                        if (supplier.SupplierCode.Equals(
-                            product.SupplierCode,
-                            StringComparison.OrdinalIgnoreCase))
-                        {
-                            supplierName = supplier.SupplierName;
-                            break;
-                        }
-                    }
-
-                    // Create a product row
-                    ListViewItem item =
-                        new ListViewItem(product.ProductCode);
-
-                    item.SubItems.Add(product.ProductName);
-                    item.SubItems.Add(product.Category);
-                    item.SubItems.Add(product.Quantity.ToString());
-                    item.SubItems.Add(product.Unit);
-                    item.SubItems.Add(product.SellingPrice.ToString("0.00"));
-
-                    string status = product.Quantity <= product.MinimumStock
-                        ? "Low Stock"
-                        : "In Stock";
-
-                    item.SubItems.Add(status);
-
-                    // Display supplier name
-                    item.SubItems.Add(supplierName);
-
-                    // Add the row to the table
-                    lvProducts.Items.Add(item);
-                }
-            }
+            lvProducts.SelectedItems.Clear();
         }
 
         private void btnBackToDashboard_Click(object sender, EventArgs e)
         {
-            this.Close();
+            Close();
+        }
+
+        private void SetBusy(bool busy)
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            btnAddProduct.Enabled = !busy;
+            btnEditProduct.Enabled = !busy;
+            btnDeleteProduct.Enabled = !busy;
+            btnClear.Enabled = !busy;
+            btnBackToDashboard.Enabled = !busy;
+
+            Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
         }
     }
 }

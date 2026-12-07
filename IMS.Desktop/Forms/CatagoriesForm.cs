@@ -1,18 +1,50 @@
+using IMS.Desktop.Models;
+using IMS.Desktop.Services;
+
 namespace IMS
 {
     public partial class CatagoriesForm : Form
     {
-        private string editingCategoryName = "";
+        private readonly ApiClient _apiClient;
+        private readonly List<CategoryDto> _categories = new();
+        private CategoryDto? _categoryBeingEdited;
 
-        public CatagoriesForm()
+        public CatagoriesForm() : this(new ApiClient())
         {
-            InitializeComponent();
-            RefreshCategoryList();
         }
 
-        private void CatagoriesForm_Load(object sender, EventArgs e)
+        public CatagoriesForm(ApiClient apiClient)
         {
-            RefreshCategoryList();
+            InitializeComponent();
+            _apiClient = apiClient;
+        }
+
+        private async void CatagoriesForm_Load(object? sender, EventArgs e)
+        {
+            await LoadCategoriesAsync();
+        }
+
+        private async Task LoadCategoriesAsync()
+        {
+            SetBusy(true);
+
+            try
+            {
+                List<CategoryDto> categories = await _apiClient.GetCategoriesAsync();
+
+                _categories.Clear();
+                _categories.AddRange(categories);
+
+                RefreshCategoryList();
+            }
+            catch (Exception ex)
+            {
+                ApiErrorDialog.Show("load categories", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
         }
 
         private void RefreshCategoryList()
@@ -21,16 +53,21 @@ namespace IMS
 
             lvCategories.Items.Clear();
 
-            foreach (string category in InventoryData.Categories)
+            foreach (CategoryDto category in _categories)
             {
-                if (category.IndexOf(
+                if (category.Name.IndexOf(
                         searchText,
                         StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     continue;
                 }
 
-                lvCategories.Items.Add(new ListViewItem(category));
+                ListViewItem item = new ListViewItem(category.Name)
+                {
+                    Tag = category
+                };
+
+                lvCategories.Items.Add(item);
             }
         }
 
@@ -39,7 +76,7 @@ namespace IMS
             RefreshCategoryList();
         }
 
-        private void btnAddCategory_Click(object sender, EventArgs e)
+        private async void btnAddCategory_Click(object? sender, EventArgs e)
         {
             string categoryName = txtCategoryName.Text.Trim();
 
@@ -49,69 +86,63 @@ namespace IMS
                 return;
             }
 
-            string? existingCategory = InventoryData.Categories.Find(
-                category => category.Equals(
+            bool alreadyExists = _categories.Any(category =>
+                category.Id != _categoryBeingEdited?.Id &&
+                category.Name.Equals(
                     categoryName,
                     StringComparison.OrdinalIgnoreCase));
 
-            if (editingCategoryName == "")
+            if (alreadyExists)
             {
-                if (existingCategory != null)
-                {
-                    MessageBox.Show("This category already exists.");
-                    return;
-                }
-
-                InventoryData.Categories.Add(categoryName);
-
-                MessageBox.Show(
-                    "Category added successfully!",
-                    "Inventory Management System");
+                MessageBox.Show("This category already exists.");
+                return;
             }
-            else
+
+            SetBusy(true);
+
+            try
             {
-                string? categoryBeingEdited = InventoryData.Categories.Find(
-                    category => category.Equals(
-                        editingCategoryName,
-                        StringComparison.OrdinalIgnoreCase));
+                var request = new SaveCategoryDto { Name = categoryName };
 
-                if (categoryBeingEdited == null)
+                if (_categoryBeingEdited == null)
                 {
-                    MessageBox.Show("The category being edited was not found.");
-                    return;
+                    CategoryDto created = await _apiClient.CreateCategoryAsync(request);
+                    _categories.Add(created);
+
+                    MessageBox.Show(
+                        "Category added successfully!",
+                        "Inventory Management System");
                 }
-
-                if (existingCategory != null &&
-                    !existingCategory.Equals(
-                        categoryBeingEdited,
-                        StringComparison.Ordinal))
+                else
                 {
-                    MessageBox.Show("This category already exists.");
-                    return;
-                }
+                    CategoryDto updated = await _apiClient.UpdateCategoryAsync(
+                        _categoryBeingEdited.Id,
+                        request);
 
-                int categoryIndex =
-                    InventoryData.Categories.IndexOf(categoryBeingEdited);
+                    int index = _categories.FindIndex(
+                        category => category.Id == updated.Id);
 
-                InventoryData.Categories[categoryIndex] = categoryName;
-
-                foreach (Product product in InventoryData.Products)
-                {
-                    if (product.Category.Equals(
-                        editingCategoryName,
-                        StringComparison.OrdinalIgnoreCase))
+                    if (index >= 0)
                     {
-                        product.Category = categoryName;
+                        _categories[index] = updated;
                     }
+
+                    MessageBox.Show(
+                        "Category updated successfully!",
+                        "Inventory Management System");
                 }
 
-                MessageBox.Show(
-                    "Category updated successfully!",
-                    "Inventory Management System");
+                ClearCategoryForm();
+                RefreshCategoryList();
             }
-
-            ClearCategoryForm();
-            RefreshCategoryList();
+            catch (Exception ex)
+            {
+                ApiErrorDialog.Show("save the category", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
         }
 
         private void btnClearCategory_Click(object sender, EventArgs e)
@@ -122,7 +153,7 @@ namespace IMS
         private void ClearCategoryForm()
         {
             txtCategoryName.Clear();
-            editingCategoryName = "";
+            _categoryBeingEdited = null;
             btnAddCategory.Text = "Add Category";
             lvCategories.SelectedItems.Clear();
         }
@@ -135,25 +166,18 @@ namespace IMS
                 return;
             }
 
-            string selectedCategory = lvCategories.SelectedItems[0].Text;
-
-            string? category = InventoryData.Categories.Find(
-                item => item.Equals(
-                    selectedCategory,
-                    StringComparison.OrdinalIgnoreCase));
-
-            if (category == null)
+            if (lvCategories.SelectedItems[0].Tag is not CategoryDto category)
             {
                 MessageBox.Show("Category not found.");
                 return;
             }
 
-            txtCategoryName.Text = category;
-            editingCategoryName = category;
+            txtCategoryName.Text = category.Name;
+            _categoryBeingEdited = category;
             btnAddCategory.Text = "Update Category";
         }
 
-        private void btnDeleteCategory_Click(object sender, EventArgs e)
+        private async void btnDeleteCategory_Click(object? sender, EventArgs e)
         {
             if (lvCategories.SelectedItems.Count == 0)
             {
@@ -161,17 +185,9 @@ namespace IMS
                 return;
             }
 
-            string selectedCategory = lvCategories.SelectedItems[0].Text;
-
-            bool categoryIsUsed = InventoryData.Products.Exists(
-                product => product.Category.Equals(
-                    selectedCategory,
-                    StringComparison.OrdinalIgnoreCase));
-
-            if (categoryIsUsed)
+            if (lvCategories.SelectedItems[0].Tag is not CategoryDto category)
             {
-                MessageBox.Show(
-                    "This category cannot be deleted because it is assigned to a product.");
+                MessageBox.Show("Category not found.");
                 return;
             }
 
@@ -186,27 +202,48 @@ namespace IMS
                 return;
             }
 
-            string? categoryToDelete = InventoryData.Categories.Find(
-                category => category.Equals(
-                    selectedCategory,
-                    StringComparison.OrdinalIgnoreCase));
+            SetBusy(true);
 
-            if (categoryToDelete == null)
+            try
             {
-                MessageBox.Show("Category not found.");
-                return;
+                await _apiClient.DeleteCategoryAsync(category.Id);
+
+                _categories.RemoveAll(item => item.Id == category.Id);
+
+                ClearCategoryForm();
+                RefreshCategoryList();
+
+                MessageBox.Show("Category deleted successfully.");
             }
-
-            InventoryData.Categories.Remove(categoryToDelete);
-            ClearCategoryForm();
-            RefreshCategoryList();
-
-            MessageBox.Show("Category deleted successfully.");
+            catch (Exception ex)
+            {
+                ApiErrorDialog.Show("delete the category", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
         }
 
         private void btnBackToDashboard_Click(object sender, EventArgs e)
         {
             Close();
+        }
+
+        private void SetBusy(bool busy)
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            btnAddCategory.Enabled = !busy;
+            btnEditCategory.Enabled = !busy;
+            btnDeleteCategory.Enabled = !busy;
+            btnClearCategory.Enabled = !busy;
+            btnBackToDashboard.Enabled = !busy;
+
+            Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
         }
     }
 }
