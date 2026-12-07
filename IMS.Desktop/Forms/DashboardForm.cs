@@ -1,18 +1,31 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
 using System.Drawing;
 using System.Text;
 using System.Windows.Forms;
+using IMS.Desktop.Services;
 
 namespace IMS
 {
     public partial class DashboardForm : Form
     {
-        public DashboardForm()
+        private readonly ApiClient _apiClient;
+
+        public DashboardForm() : this(new ApiClient())
+        {
+        }
+
+        public DashboardForm(ApiClient apiClient)
         {
             InitializeComponent();
+            _apiClient = apiClient;
+
+            if (_apiClient.CurrentUser != null)
+            {
+                Text = $"Inventory Management System - {_apiClient.CurrentUser.FullName} ({_apiClient.CurrentUser.Role})";
+            }
 
             // Hide the page panel when Dashboard starts
             pnlPageHost.Visible = false;
@@ -49,7 +62,11 @@ namespace IMS
         }
         private void ShowPage(Form page)
         {
-            // Remove the previous page
+            // Dispose and remove the previous page
+            foreach (Control existing in pnlPageHost.Controls)
+            {
+                existing.Dispose();
+            }
             pnlPageHost.Controls.Clear();
 
             // Prepare the selected form
