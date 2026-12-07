@@ -470,6 +470,7 @@
             Name = "ProductsForm";
             StartPosition = FormStartPosition.CenterScreen;
             Text = "Product Management";
+            Load += ProductsForm_Load;
             pnlProductEntry.ResumeLayout(false);
             pnlProductEntry.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)numMinimumStock).EndInit();

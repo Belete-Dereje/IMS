@@ -327,6 +327,7 @@
             Name = "SuppliersForm";
             StartPosition = FormStartPosition.CenterScreen;
             Text = "Supplier Management";
+            Load += SuppliersForm_Load;
             pnlSupplierEntry.ResumeLayout(false);
             pnlSupplierEntry.PerformLayout();
             pnlSupplierList.ResumeLayout(false);

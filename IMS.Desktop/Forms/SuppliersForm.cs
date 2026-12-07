@@ -1,249 +1,224 @@
-﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
-using System.Text;
-using System.Windows.Forms;
+﻿using IMS.Desktop.Models;
+using IMS.Desktop.Services;
 
 namespace IMS
 {
     public partial class SuppliersForm : Form
     {
-        private string editingSupplierCode = "";
-        public SuppliersForm()
-        {
-            InitializeComponent();
+        private readonly ApiClient _apiClient;
+        private readonly List<SupplierDto> _suppliers = new();
+        private SupplierDto? _supplierBeingEdited;
 
-            RefreshSupplierList();
+        public SuppliersForm() : this(new ApiClient())
+        {
         }
 
-        private void btnAddSupplier_Click(object sender, EventArgs e)
+        public SuppliersForm(ApiClient apiClient)
         {
-            // Read the input fields
+            InitializeComponent();
+            _apiClient = apiClient;
+        }
+
+        private async void SuppliersForm_Load(object? sender, EventArgs e)
+        {
+            await LoadSuppliersAsync();
+        }
+
+        private async Task LoadSuppliersAsync()
+        {
+            SetBusy(true);
+
+            try
+            {
+                List<SupplierDto> suppliers = await _apiClient.GetSuppliersAsync();
+
+                _suppliers.Clear();
+                _suppliers.AddRange(suppliers);
+
+                RefreshSupplierList();
+            }
+            catch (Exception ex)
+            {
+                ApiErrorDialog.Show("load suppliers", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private void RefreshSupplierList()
+        {
+            string searchText = txtSearchSuppliers.Text.Trim();
+
+            lvSuppliers.Items.Clear();
+
+            foreach (SupplierDto supplier in _suppliers)
+            {
+                if (supplier.SupplierCode.IndexOf(
+                        searchText, StringComparison.OrdinalIgnoreCase) < 0 &&
+                    supplier.SupplierName.IndexOf(
+                        searchText, StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    continue;
+                }
+
+                ListViewItem item = new ListViewItem(supplier.SupplierCode)
+                {
+                    Tag = supplier
+                };
+
+                item.SubItems.Add(supplier.SupplierName);
+                item.SubItems.Add(supplier.Phone);
+                item.SubItems.Add(supplier.Email);
+                item.SubItems.Add(supplier.Address);
+
+                lvSuppliers.Items.Add(item);
+            }
+        }
+
+        private async void btnAddSupplier_Click(object? sender, EventArgs e)
+        {
             string code = txtSupplierCode.Text.Trim();
             string name = txtSupplierName.Text.Trim();
 
-            // Check required fields
             if (code == "" || name == "")
             {
                 MessageBox.Show("Please enter the Supplier Code and Supplier Name.");
                 return;
             }
 
-            // Find the supplier being edited
-            Supplier supplierToUpdate = null;
+            bool codeExists = _suppliers.Any(supplier =>
+                supplier.Id != _supplierBeingEdited?.Id &&
+                supplier.SupplierCode.Equals(
+                    code, StringComparison.OrdinalIgnoreCase));
 
-            if (editingSupplierCode != "")
+            if (codeExists)
             {
-                foreach (Supplier supplier in InventoryData.Suppliers)
+                MessageBox.Show("This supplier code already exists.");
+                return;
+            }
+
+            SetBusy(true);
+
+            try
+            {
+                var request = new SaveSupplierDto
                 {
-                    if (supplier.SupplierCode.Equals(
-                        editingSupplierCode, StringComparison.OrdinalIgnoreCase))
+                    SupplierCode = code,
+                    SupplierName = name,
+                    Phone = txtSupplierPhone.Text.Trim(),
+                    Email = txtSupplierEmail.Text.Trim(),
+                    Address = txtSupplierAddress.Text.Trim()
+                };
+
+                if (_supplierBeingEdited == null)
+                {
+                    SupplierDto created = await _apiClient.CreateSupplierAsync(request);
+                    _suppliers.Add(created);
+
+                    MessageBox.Show("Supplier added successfully!");
+                }
+                else
+                {
+                    SupplierDto updated = await _apiClient.UpdateSupplierAsync(
+                        _supplierBeingEdited.Id,
+                        request);
+
+                    int index = _suppliers.FindIndex(
+                        supplier => supplier.Id == updated.Id);
+
+                    if (index >= 0)
                     {
-                        supplierToUpdate = supplier;
-                        break;
+                        _suppliers[index] = updated;
                     }
+
+                    MessageBox.Show("Supplier updated successfully!");
                 }
 
-                if (supplierToUpdate == null)
-                {
-                    MessageBox.Show("Supplier not found.");
-                    return;
-                }
+                ClearSupplierForm();
+                RefreshSupplierList();
             }
-
-            // Check whether the code is already used
-            foreach (Supplier supplier in InventoryData.Suppliers)
+            catch (Exception ex)
             {
-                if (supplier.SupplierCode.Equals(
-                    code, StringComparison.OrdinalIgnoreCase))
-                {
-                    if (supplierToUpdate == null || supplier != supplierToUpdate)
-                    {
-                        MessageBox.Show("This supplier code already exists.");
-                        return;
-                    }
-                }
+                ApiErrorDialog.Show("save the supplier", ex);
             }
-
-            // Add a new supplier or update the selected supplier
-            if (supplierToUpdate == null)
+            finally
             {
-                Supplier newSupplier = new Supplier();
-
-                newSupplier.SupplierCode = code;
-                newSupplier.SupplierName = name;
-                newSupplier.Phone = txtSupplierPhone.Text.Trim();
-                newSupplier.Email = txtSupplierEmail.Text.Trim();
-                newSupplier.Address = txtSupplierAddress.Text.Trim();
-
-                InventoryData.Suppliers.Add(newSupplier);
-
-                MessageBox.Show("Supplier added successfully!");
-            }
-            else
-            {
-                supplierToUpdate.SupplierCode = code;
-                supplierToUpdate.SupplierName = name;
-                supplierToUpdate.Phone = txtSupplierPhone.Text.Trim();
-                supplierToUpdate.Email = txtSupplierEmail.Text.Trim();
-                supplierToUpdate.Address = txtSupplierAddress.Text.Trim();
-
-                MessageBox.Show("Supplier updated successfully!");
-            }
-
-            // Refresh the supplier table
-            RefreshSupplierList();
-
-            // Reset the form
-            txtSupplierCode.Clear();
-            txtSupplierName.Clear();
-            txtSupplierPhone.Clear();
-            txtSupplierEmail.Clear();
-            txtSupplierAddress.Clear();
-
-            editingSupplierCode = "";
-            btnAddSupplier.Text = "Add Supplier";
-        }
-        private void RefreshSupplierList()
-        {
-            string searchText = txtSearchSuppliers.Text.Trim();
-
-            // Clear the current table
-            lvSuppliers.Items.Clear();
-
-            // Check every supplier
-            foreach (Supplier supplier in InventoryData.Suppliers)
-            {
-                // Match supplier code or supplier name
-                if (supplier.SupplierCode.IndexOf(
-                        searchText, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    supplier.SupplierName.IndexOf(
-                        searchText, StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    // Create a row
-                    ListViewItem item =
-                        new ListViewItem(supplier.SupplierCode);
-
-                    item.SubItems.Add(supplier.SupplierName);
-                    item.SubItems.Add(supplier.Phone);
-                    item.SubItems.Add(supplier.Email);
-                    item.SubItems.Add(supplier.Address);
-
-                    // Display the supplier
-                    lvSuppliers.Items.Add(item);
-                }
+                SetBusy(false);
             }
         }
+
         private void btnEditSupplier_Click(object sender, EventArgs e)
         {
-            // Check whether a supplier is selected
             if (lvSuppliers.SelectedItems.Count == 0)
             {
                 MessageBox.Show("Please select a supplier first.");
                 return;
             }
 
-            // Get the selected supplier code
-            string code = lvSuppliers.SelectedItems[0].Text;
-
-            // Find the supplier
-            foreach (Supplier supplier in InventoryData.Suppliers)
+            if (lvSuppliers.SelectedItems[0].Tag is not SupplierDto supplier)
             {
-                if (supplier.SupplierCode.Equals(
-                    code, StringComparison.OrdinalIgnoreCase))
-                {
-                    // Display the supplier details in the input fields
-                    txtSupplierCode.Text = supplier.SupplierCode;
-                    txtSupplierName.Text = supplier.SupplierName;
-                    txtSupplierPhone.Text = supplier.Phone;
-                    txtSupplierEmail.Text = supplier.Email;
-                    txtSupplierAddress.Text = supplier.Address;
-
-                    // Remember which supplier is being edited
-                    editingSupplierCode = supplier.SupplierCode;
-
-                    // Change the button text
-                    btnAddSupplier.Text = "Update Supplier";
-
-                    return;
-                }
+                MessageBox.Show("Supplier not found.");
+                return;
             }
 
-            MessageBox.Show("Supplier not found.");
+            txtSupplierCode.Text = supplier.SupplierCode;
+            txtSupplierName.Text = supplier.SupplierName;
+            txtSupplierPhone.Text = supplier.Phone;
+            txtSupplierEmail.Text = supplier.Email;
+            txtSupplierAddress.Text = supplier.Address;
+
+            _supplierBeingEdited = supplier;
+            btnAddSupplier.Text = "Update Supplier";
         }
 
-        private void btnAddSupplier_Click_1(object sender, EventArgs e)
+        private async void btnDeleteSupplier_Click(object? sender, EventArgs e)
         {
-
-        }
-
-        private void btnDeleteSupplier_Click(object sender, EventArgs e)
-        {
-            // Check whether a supplier is selected
             if (lvSuppliers.SelectedItems.Count == 0)
             {
                 MessageBox.Show("Please select a supplier to delete.");
                 return;
             }
 
-            // Get the selected supplier code
-            string code = lvSuppliers.SelectedItems[0].Text;
+            if (lvSuppliers.SelectedItems[0].Tag is not SupplierDto supplier)
+            {
+                MessageBox.Show("Supplier not found.");
+                return;
+            }
 
-            // Ask for confirmation
             DialogResult answer = MessageBox.Show(
                 "Are you sure you want to delete this supplier?",
                 "Confirm Delete",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question);
 
-            if (answer == DialogResult.No)
+            if (answer != DialogResult.Yes)
             {
                 return;
             }
 
-            // Find the supplier
-            Supplier supplierToDelete = null;
+            SetBusy(true);
 
-            foreach (Supplier supplier in InventoryData.Suppliers)
+            try
             {
-                if (supplier.SupplierCode.Equals(
-                    code, StringComparison.OrdinalIgnoreCase))
-                {
-                    supplierToDelete = supplier;
-                    break;
-                }
-            }
+                await _apiClient.DeleteSupplierAsync(supplier.Id);
 
-            // Check whether the supplier was found
-            if (supplierToDelete == null)
+                _suppliers.RemoveAll(item => item.Id == supplier.Id);
+
+                ClearSupplierForm();
+                RefreshSupplierList();
+
+                MessageBox.Show("Supplier deleted successfully.");
+            }
+            catch (Exception ex)
             {
-                MessageBox.Show("Supplier not found.");
-                return;
+                ApiErrorDialog.Show("delete the supplier", ex);
             }
-
-            // Remove the supplier
-            InventoryData.Suppliers.Remove(supplierToDelete);
-
-            // Clear the form if this supplier was being edited
-            if (editingSupplierCode.Equals(
-                code, StringComparison.OrdinalIgnoreCase))
+            finally
             {
-                txtSupplierCode.Clear();
-                txtSupplierName.Clear();
-                txtSupplierPhone.Clear();
-                txtSupplierEmail.Clear();
-                txtSupplierAddress.Clear();
-
-                editingSupplierCode = "";
-                btnAddSupplier.Text = "Add Supplier";
+                SetBusy(false);
             }
-
-            // Refresh the supplier table
-            RefreshSupplierList();
-
-            MessageBox.Show("Supplier deleted successfully.");
         }
 
         private void txtSearchSuppliers_TextChanged(object sender, EventArgs e)
@@ -253,15 +228,35 @@ namespace IMS
 
         private void btnClearSupplier_Click(object sender, EventArgs e)
         {
+            ClearSupplierForm();
+        }
+
+        private void ClearSupplierForm()
+        {
             txtSupplierCode.Clear();
             txtSupplierName.Clear();
             txtSupplierPhone.Clear();
             txtSupplierEmail.Clear();
             txtSupplierAddress.Clear();
 
-            editingSupplierCode = "";
+            _supplierBeingEdited = null;
             btnAddSupplier.Text = "Add Supplier";
+            lvSuppliers.SelectedItems.Clear();
+        }
+
+        private void SetBusy(bool busy)
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            btnAddSupplier.Enabled = !busy;
+            btnEditSupplier.Enabled = !busy;
+            btnDeleteSupplier.Enabled = !busy;
+            btnClearSupplier.Enabled = !busy;
+
+            Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
         }
     }
-
 }
