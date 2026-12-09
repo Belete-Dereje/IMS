@@ -1,26 +1,61 @@
-using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
-using System.Text;
-using System.Windows.Forms;
+﻿using IMS.Desktop.Models;
+using IMS.Desktop.Services;
 
 namespace IMS
 {
     public partial class ReportsForm : Form
     {
-        public ReportsForm()
+        private readonly ApiClient _apiClient;
+        private readonly List<ProductDto> _products = new();
+        private readonly List<StockTransactionDto> _transactions = new();
+
+        public ReportsForm() : this(new ApiClient())
+        {
+        }
+
+        public ReportsForm(ApiClient apiClient)
         {
             InitializeComponent();
+            _apiClient = apiClient;
+            Load += ReportsForm_Load;
+        }
 
-            // Default date range for transaction reports
+        private async void ReportsForm_Load(object? sender, EventArgs e)
+        {
             dtpFrom.Value = DateTime.Today.AddDays(-30);
             dtpTo.Value = DateTime.Today;
+            if (cmbReportType.SelectedIndex < 0)
+            {
+                cmbReportType.SelectedIndex = 4;
+            }
+            await LoadDataAndGenerateAsync();
+        }
 
-            cmbReportType.SelectedIndex = 4;
+        private async Task LoadDataAndGenerateAsync()
+        {
+            SetBusy(true);
+            try
+            {
+                Task<List<ProductDto>> productsTask = _apiClient.GetProductsAsync();
+                Task<List<StockTransactionDto>> transactionsTask = _apiClient.GetTransactionsAsync();
+                await Task.WhenAll(productsTask, transactionsTask);
 
-            GenerateReport();
+                _products.Clear();
+                _products.AddRange(await productsTask);
+
+                _transactions.Clear();
+                _transactions.AddRange(await transactionsTask);
+
+                GenerateReport();
+            }
+            catch (Exception ex)
+            {
+                ApiErrorDialog.Show("load report data", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
         }
 
         private void cmbReportType_SelectedIndexChanged(object sender, EventArgs e)
@@ -28,19 +63,17 @@ namespace IMS
             GenerateReport();
         }
 
-        private void btnGenerateReport_Click(object sender, EventArgs e)
+        private async void btnGenerateReport_Click(object sender, EventArgs e)
         {
-            GenerateReport();
+            await LoadDataAndGenerateAsync();
         }
 
-        private void btnClearFilters_Click(object sender, EventArgs e)
+        private async void btnClearFilters_Click(object sender, EventArgs e)
         {
             dtpFrom.Value = DateTime.Today.AddDays(-30);
             dtpTo.Value = DateTime.Today;
-
             cmbReportType.SelectedIndex = 4;
-
-            GenerateReport();
+            await LoadDataAndGenerateAsync();
         }
 
         private void dtpFrom_ValueChanged(object sender, EventArgs e)
@@ -62,7 +95,6 @@ namespace IMS
                     "Invalid Date Range",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
-
                 return false;
             }
 
@@ -71,8 +103,12 @@ namespace IMS
 
         private void GenerateReport()
         {
-            UpdateSummary();
+            if (_products.Count == 0 && _transactions.Count == 0 && !IsHandleCreated)
+            {
+                return;
+            }
 
+            UpdateSummary();
             lvReport.Items.Clear();
 
             if (cmbReportType.SelectedIndex <= 1)
@@ -90,13 +126,10 @@ namespace IMS
                 GenerateTransactionReport();
             }
 
-            lblReportStatus.Text =
-                "Showing " + lvReport.Items.Count + " record(s).";
-
+            lblReportStatus.Text = "Showing " + lvReport.Items.Count + " record(s).";
             if (cmbReportType.SelectedIndex <= 1)
             {
-                lblReportStatus.Text +=
-                    " Date filters apply to transaction reports only.";
+                lblReportStatus.Text += " Date filters apply to transaction reports only.";
             }
         }
 
@@ -105,26 +138,19 @@ namespace IMS
             decimal totalStockValue = 0;
             int lowStockCount = 0;
 
-            foreach (Product product in InventoryData.Products)
+            foreach (ProductDto product in _products)
             {
-                // Value the stock at its purchase cost
-                totalStockValue +=
-                    product.Quantity * product.PurchaseCost;
-
+                totalStockValue += product.Quantity * product.PurchaseCost;
                 if (product.Quantity <= product.MinimumStock)
                 {
                     lowStockCount++;
                 }
             }
 
-            lblTotalProductsValue.Text =
-                InventoryData.Products.Count.ToString();
-
+            lblTotalProductsValue.Text = _products.Count.ToString();
             lblTotalStockValue.Text = totalStockValue.ToString("0.00");
             lblLowStockValue.Text = lowStockCount.ToString();
-
-            lblTransactionsValue.Text =
-                InventoryData.StockTransactions.Count.ToString();
+            lblTransactionsValue.Text = _transactions.Count.ToString();
         }
 
         private void GenerateStockStatusReport()
@@ -144,24 +170,21 @@ namespace IMS
 
             bool lowStockOnly = cmbReportType.SelectedIndex == 1;
 
-            foreach (Product product in InventoryData.Products)
+            foreach (ProductDto product in _products)
             {
                 bool isLowStock = product.Quantity <= product.MinimumStock;
-
                 if (lowStockOnly && !isLowStock)
                 {
                     continue;
                 }
 
                 ListViewItem item = new ListViewItem(product.ProductCode);
-
                 item.SubItems.Add(product.ProductName);
-                item.SubItems.Add(product.Category);
+                item.SubItems.Add(product.CategoryName);
                 item.SubItems.Add(product.Quantity.ToString());
                 item.SubItems.Add(product.Unit);
                 item.SubItems.Add(product.MinimumStock.ToString());
                 item.SubItems.Add(isLowStock ? "Low Stock" : "In Stock");
-
                 lvReport.Items.Add(item);
             }
         }
@@ -219,32 +242,31 @@ namespace IMS
                     new int[] { 120, 110, 100, 150, 110, 80, 100, 160 });
             }
 
-            foreach (StockTransaction transaction in InventoryData.StockTransactions)
+            foreach (StockTransactionDto transaction in _transactions)
             {
-                if (transaction.TransactionDate < fromDate ||
-                    transaction.TransactionDate >= toDate)
+                DateTime localDate = transaction.TransactionDate.ToLocalTime();
+                if (localDate < fromDate || localDate >= toDate)
                 {
                     continue;
                 }
 
-                if (stockInOnly && transaction.TransactionType != "Stock In")
+                if (stockInOnly && !string.Equals(transaction.TransactionType, "Stock In", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
 
-                if (stockOutOnly && transaction.TransactionType != "Stock Out")
+                if (stockOutOnly && !string.Equals(transaction.TransactionType, "Stock Out", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
 
-                ListViewItem item = new ListViewItem(
-                    transaction.TransactionDate.ToString("yyyy-MM-dd HH:mm"));
+                ListViewItem item = new ListViewItem(localDate.ToString("yyyy-MM-dd HH:mm"));
 
                 if (stockInOnly)
                 {
                     item.SubItems.Add(transaction.ProductCode);
                     item.SubItems.Add(transaction.ProductName);
-                    item.SubItems.Add(GetSupplierName(transaction.SupplierCode));
+                    item.SubItems.Add(GetSupplierName(transaction));
                     item.SubItems.Add(transaction.Quantity.ToString());
                     item.SubItems.Add(transaction.Notes);
                 }
@@ -261,12 +283,11 @@ namespace IMS
                     item.SubItems.Add(transaction.TransactionType);
                     item.SubItems.Add(transaction.ProductCode);
                     item.SubItems.Add(transaction.ProductName);
-                    item.SubItems.Add(GetSupplierName(transaction.SupplierCode));
+                    item.SubItems.Add(GetSupplierName(transaction));
                     item.SubItems.Add(transaction.Quantity.ToString());
-                    item.SubItems.Add(
-                        transaction.TransactionType == "Stock Out"
-                            ? transaction.Profit.ToString("0.00")
-                            : "-");
+                    item.SubItems.Add(string.Equals(transaction.TransactionType, "Stock Out", StringComparison.OrdinalIgnoreCase)
+                        ? transaction.Profit.ToString("0.00")
+                        : "-");
                     item.SubItems.Add(transaction.Notes);
                 }
 
@@ -277,25 +298,26 @@ namespace IMS
         private void SetReportColumns(string[] headers, int[] widths)
         {
             lvReport.Columns.Clear();
-
             for (int index = 0; index < headers.Length; index++)
             {
                 lvReport.Columns.Add(headers[index], widths[index]);
             }
         }
 
-        private string GetSupplierName(string supplierCode)
+        private static string GetSupplierName(StockTransactionDto transaction)
         {
-            foreach (Supplier supplier in InventoryData.Suppliers)
-            {
-                if (supplier.SupplierCode.Equals(
-                    supplierCode, StringComparison.OrdinalIgnoreCase))
-                {
-                    return supplier.SupplierName;
-                }
-            }
+            return string.IsNullOrWhiteSpace(transaction.SupplierName) ? "-" : transaction.SupplierName;
+        }
 
-            return "-";
+        private void SetBusy(bool busy)
+        {
+            if (IsDisposed) return;
+            cmbReportType.Enabled = !busy;
+            dtpFrom.Enabled = !busy;
+            dtpTo.Enabled = !busy;
+            btnGenerateReport.Enabled = !busy;
+            btnClearFilters.Enabled = !busy;
+            Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
         }
     }
 }

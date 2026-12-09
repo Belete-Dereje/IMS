@@ -39,8 +39,11 @@
             cmbProduct = new ComboBox();
             lblProduct = new Label();
             cmbSupplier = new ComboBox();
+            lblBuyingPrice = new Label();
+            numBuyingPrice = new NumericUpDown();
             pnlStockInEntry.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)numQuantity).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)numBuyingPrice).BeginInit();
             SuspendLayout();
             // 
             // lblStockInHeading
@@ -58,6 +61,8 @@
             // 
             pnlStockInEntry.BackColor = Color.White;
             pnlStockInEntry.BorderStyle = BorderStyle.FixedSingle;
+            pnlStockInEntry.Controls.Add(numBuyingPrice);
+            pnlStockInEntry.Controls.Add(lblBuyingPrice);
             pnlStockInEntry.Controls.Add(cmbSupplier);
             pnlStockInEntry.Controls.Add(lblSupplier);
             pnlStockInEntry.Controls.Add(btnStockIn);
@@ -149,6 +154,7 @@
             cmbProduct.Name = "cmbProduct";
             cmbProduct.Size = new Size(300, 25);
             cmbProduct.TabIndex = 1;
+            cmbProduct.SelectedIndexChanged += cmbProduct_SelectedIndexChanged;
             // 
             // lblProduct
             // 
@@ -171,6 +177,28 @@
             cmbSupplier.Size = new Size(175, 25);
             cmbSupplier.TabIndex = 8;
             // 
+            // lblBuyingPrice
+            // 
+            lblBuyingPrice.AutoSize = true;
+            lblBuyingPrice.Font = new Font("Segoe UI", 10F);
+            lblBuyingPrice.ForeColor = Color.FromArgb(31, 41, 55);
+            lblBuyingPrice.Location = new Point(360, 75);
+            lblBuyingPrice.Name = "lblBuyingPrice";
+            lblBuyingPrice.Size = new Size(83, 19);
+            lblBuyingPrice.TabIndex = 9;
+            lblBuyingPrice.Text = "Buying Price";
+            // 
+            // numBuyingPrice
+            // 
+            numBuyingPrice.DecimalPlaces = 2;
+            numBuyingPrice.Font = new Font("Segoe UI", 10F);
+            numBuyingPrice.Increment = new decimal(new int[] { 1, 0, 0, 131072 });
+            numBuyingPrice.Location = new Point(460, 71);
+            numBuyingPrice.Maximum = new decimal(new int[] { 1000000, 0, 0, 0 });
+            numBuyingPrice.Name = "numBuyingPrice";
+            numBuyingPrice.Size = new Size(150, 25);
+            numBuyingPrice.TabIndex = 10;
+            // 
             // StockInForm
             // 
             AutoScaleDimensions = new SizeF(7F, 15F);
@@ -186,6 +214,7 @@
             pnlStockInEntry.ResumeLayout(false);
             pnlStockInEntry.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)numQuantity).EndInit();
+            ((System.ComponentModel.ISupportInitialize)numBuyingPrice).EndInit();
             ResumeLayout(false);
             PerformLayout();
         }
@@ -203,5 +232,8 @@
         private Button btnStockIn;
         private Label lblSupplier;
         private ComboBox cmbSupplier;
+        private Label lblBuyingPrice;
+        private NumericUpDown numBuyingPrice;
     }
 }
+

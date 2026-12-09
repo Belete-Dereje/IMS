@@ -1,4 +1,4 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using IMS.API.DTOs.Transactions;
 using IMS.API.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -16,27 +16,20 @@ public class TransactionsController : ControllerBase
     public TransactionsController(IStockTransactionService service) => _service = service;
 
     [HttpPost("stock-in")]
-    public async Task<ActionResult<StockTransactionResponseDto>> StockIn(StockMovementRequestDto dto)
+    public async Task<ActionResult<StockTransactionResponseDto>> StockIn(StockInRequestDto dto)
     {
         var (result, error) = await _service.StockInAsync(dto, CurrentUserId());
         return result is null ? BadRequest(new { message = error }) : Ok(result);
     }
 
     [HttpPost("stock-out")]
-    public async Task<ActionResult<StockTransactionResponseDto>> StockOut(StockMovementRequestDto dto)
+    public async Task<ActionResult<StockTransactionResponseDto>> StockOut(StockOutRequestDto dto)
     {
         var (result, error) = await _service.StockOutAsync(dto, CurrentUserId());
         if (result is not null) return Ok(result);
         return error?.StartsWith("Insufficient stock", StringComparison.OrdinalIgnoreCase) == true
             ? Conflict(new { message = error })
             : BadRequest(new { message = error });
-    }
-
-    [HttpPost("adjustment")]
-    public async Task<ActionResult<StockTransactionResponseDto>> Adjust(StockAdjustmentRequestDto dto)
-    {
-        var (result, error) = await _service.AdjustAsync(dto, CurrentUserId());
-        return result is null ? BadRequest(new { message = error }) : Ok(result);
     }
 
     [HttpGet]
@@ -51,13 +44,23 @@ public class TransactionsController : ControllerBase
         if (from.HasValue && to.HasValue && from.Value > to.Value)
             return BadRequest(new { message = "'from' must be earlier than or equal to 'to'." });
 
-        var allowedTypes = new[] { "StockIn", "StockOut", "Adjustment" };
-        if (!string.IsNullOrWhiteSpace(type) &&
-            !allowedTypes.Contains(type, StringComparer.OrdinalIgnoreCase))
-            return BadRequest(new { message = "type must be StockIn, StockOut, or Adjustment." });
+        var normalizedType = NormalizeType(type);
+        if (!string.IsNullOrWhiteSpace(type) && normalizedType is null)
+            return BadRequest(new { message = "type must be Stock In or Stock Out." });
 
-        var rows = await _service.GetHistoryAsync(productId, type, from, to);
+        var rows = await _service.GetHistoryAsync(productId, normalizedType, from, to);
         return Ok(rows);
+    }
+
+    private static string? NormalizeType(string? type)
+    {
+        if (string.IsNullOrWhiteSpace(type)) return null;
+        return type.Replace(" ", "").Trim().ToLowerInvariant() switch
+        {
+            "stockin" => "Stock In",
+            "stockout" => "Stock Out",
+            _ => null
+        };
     }
 
     private int? CurrentUserId()

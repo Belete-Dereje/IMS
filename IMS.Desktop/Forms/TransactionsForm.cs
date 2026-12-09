@@ -1,20 +1,47 @@
-﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
-using System.Text;
-using System.Windows.Forms;
+﻿using IMS.Desktop.Models;
+using IMS.Desktop.Services;
 
 namespace IMS
 {
     public partial class TransactionsForm : Form
     {
-        public TransactionsForm()
+        private readonly ApiClient _apiClient;
+        private readonly List<StockTransactionDto> _transactions = new();
+
+        public TransactionsForm() : this(new ApiClient())
+        {
+        }
+
+        public TransactionsForm(ApiClient apiClient)
         {
             InitializeComponent();
+            _apiClient = apiClient;
+            Load += TransactionsForm_Load;
+        }
 
-            RefreshTransactionList();
+        private async void TransactionsForm_Load(object? sender, EventArgs e)
+        {
+            await LoadTransactionsAsync();
+        }
+
+        private async Task LoadTransactionsAsync()
+        {
+            SetBusy(true);
+            try
+            {
+                var transactions = await _apiClient.GetTransactionsAsync();
+                _transactions.Clear();
+                _transactions.AddRange(transactions);
+                RefreshTransactionList();
+            }
+            catch (Exception ex)
+            {
+                ApiErrorDialog.Show("load transactions", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
         }
 
         private void txtSearchTransactions_TextChanged(object sender, EventArgs e)
@@ -24,50 +51,37 @@ namespace IMS
 
         private void RefreshTransactionList()
         {
-            // Get the search text
             string searchText = txtSearchTransactions.Text.Trim();
-
-            // Clear the current table
             lvTransactions.Items.Clear();
 
-            // Check every transaction
-            foreach (StockTransaction transaction in InventoryData.StockTransactions)
+            foreach (StockTransactionDto transaction in _transactions)
             {
-                // Search by product code or product name
-                if (transaction.ProductCode.IndexOf(
-                        searchText, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    transaction.ProductName.IndexOf(
-                        searchText, StringComparison.OrdinalIgnoreCase) >= 0)
+                bool matches = string.IsNullOrWhiteSpace(searchText) ||
+                    transaction.ProductCode.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+                    transaction.ProductName.Contains(searchText, StringComparison.OrdinalIgnoreCase);
+
+                if (!matches)
                 {
-                    // Find the supplier name
-                    string supplierName = "-";
-
-                    foreach (Supplier supplier in InventoryData.Suppliers)
-                    {
-                        if (supplier.SupplierCode.Equals(
-                            transaction.SupplierCode,
-                            StringComparison.OrdinalIgnoreCase))
-                        {
-                            supplierName = supplier.SupplierName;
-                            break;
-                        }
-                    }
-
-                    // Create a transaction row
-                    ListViewItem item = new ListViewItem(
-                        transaction.TransactionDate.ToString("yyyy-MM-dd HH:mm"));
-
-                    item.SubItems.Add(transaction.TransactionType);
-                    item.SubItems.Add(transaction.ProductCode);
-                    item.SubItems.Add(transaction.ProductName);
-                    item.SubItems.Add(supplierName);
-                    item.SubItems.Add(transaction.Quantity.ToString());
-                    item.SubItems.Add(transaction.Notes);
-
-                    // Display the transaction
-                    lvTransactions.Items.Add(item);
+                    continue;
                 }
+
+                ListViewItem item = new ListViewItem(transaction.TransactionDate.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
+                item.SubItems.Add(transaction.TransactionType);
+                item.SubItems.Add(transaction.ProductCode);
+                item.SubItems.Add(transaction.ProductName);
+                item.SubItems.Add(string.IsNullOrWhiteSpace(transaction.SupplierName) ? "-" : transaction.SupplierName);
+                item.SubItems.Add(transaction.Quantity.ToString());
+                item.SubItems.Add(transaction.Notes);
+                item.Tag = transaction;
+                lvTransactions.Items.Add(item);
             }
+        }
+
+        private void SetBusy(bool busy)
+        {
+            if (IsDisposed) return;
+            txtSearchTransactions.Enabled = !busy;
+            Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
         }
     }
 }
