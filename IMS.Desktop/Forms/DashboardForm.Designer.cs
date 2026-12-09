@@ -39,6 +39,7 @@
             btnSuppliers = new Button();
             btnCategories = new Button();
             btnProducts = new Button();
+            btnLogout = new Button();
             btnDashboard = new Button();
             lblMenuTitle = new Label();
             pnlContent = new Panel();
@@ -105,6 +106,7 @@
             pnlSidebar.Controls.Add(btnSuppliers);
             pnlSidebar.Controls.Add(btnCategories);
             pnlSidebar.Controls.Add(btnProducts);
+            pnlSidebar.Controls.Add(btnLogout);
             pnlSidebar.Controls.Add(btnDashboard);
             pnlSidebar.Controls.Add(lblMenuTitle);
             pnlSidebar.Dock = DockStyle.Left;
@@ -200,6 +202,20 @@
             btnProducts.Text = "Products";
             btnProducts.UseVisualStyleBackColor = false;
             btnProducts.Click += btnProducts_Click;
+            // 
+            // btnLogout
+            // 
+            btnLogout.BackColor = Color.Maroon;
+            btnLogout.FlatStyle = FlatStyle.Flat;
+            btnLogout.Font = new Font("Segoe UI Historic", 9.75F, FontStyle.Bold, GraphicsUnit.Point, 0);
+            btnLogout.ForeColor = Color.White;
+            btnLogout.Location = new Point(24, 475);
+            btnLogout.Name = "btnLogout";
+            btnLogout.Size = new Size(140, 35);
+            btnLogout.TabIndex = 0;
+            btnLogout.Text = "LOGOUT";
+            btnLogout.UseVisualStyleBackColor = false;
+            btnLogout.Click += btnLogout_Click;
             // 
             // btnDashboard
             // 
@@ -527,5 +543,6 @@
         private ColumnHeader colMinimumStock;
         private Label lblLowStockStatus;
         private Panel pnlPageHost;
+        private Button btnLogout;
     }
 }

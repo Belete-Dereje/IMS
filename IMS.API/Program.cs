@@ -72,12 +72,6 @@ builder.Services.AddOpenApi(options =>
 
 var app = builder.Build();
 
-// Seed default admin user if configured and Users table is empty
-using (var scope = app.Services.CreateScope())
-{
-    var authService = scope.ServiceProvider.GetRequiredService<IAuthService>();
-    await authService.SeedDefaultAdminAsync();
-}
 
 // Return a clean JSON error response for unexpected server errors
 app.UseExceptionHandler(errorApp =>

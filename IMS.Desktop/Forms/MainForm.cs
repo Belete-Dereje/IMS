@@ -1,4 +1,4 @@
-using IMS.Desktop.Models;
+﻿using IMS.Desktop.Models;
 using IMS.Desktop.Services;
 
 namespace IMS
@@ -51,7 +51,18 @@ namespace IMS
                 }
 
                 DashboardForm dashboard = new DashboardForm(_apiClient);
-                dashboard.FormClosed += (s, args) => this.Close();
+                dashboard.FormClosed += (s, args) =>
+                {
+                    if (dashboard.IsLogout)
+                    {
+                        txtPassword.Clear();
+                        Show();
+                    }
+                    else
+                    {
+                        Close();
+                    }
+                };
 
                 this.Hide();
                 dashboard.Show();

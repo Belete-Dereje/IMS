@@ -105,6 +105,7 @@ namespace IMS.API.Controllers
 
         // DELETE: api/categories/{id}
         [HttpDelete("{id:int}")]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> DeleteCategory(int id)
         {
             var category = await _dbContext.Categories.FindAsync(id);

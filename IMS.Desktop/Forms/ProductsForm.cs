@@ -23,7 +23,18 @@ namespace IMS
 
         private async void ProductsForm_Load(object? sender, EventArgs e)
         {
+            ApplyRolePermissions();
             await LoadCatalogDataAsync();
+        }
+
+        private void ApplyRolePermissions()
+        {
+            bool isAdmin = _apiClient.IsAdmin;
+            bool canEditPrices = isAdmin || _productBeingEdited == null;
+
+            numPurchaseCost.Enabled = canEditPrices;
+            numSellingPrice.Enabled = canEditPrices;
+            btnDeleteProduct.Enabled = isAdmin;
         }
 
         private async Task LoadCatalogDataAsync()
@@ -122,6 +133,12 @@ namespace IMS
             if (cmbSupplier.SelectedItem is not SupplierDto selectedSupplier)
             {
                 MessageBox.Show("Please select a supplier.");
+                return;
+            }
+
+            if (numSellingPrice.Value < numPurchaseCost.Value)
+            {
+                MessageBox.Show("Selling price cannot be less than buying price.");
                 return;
             }
 
@@ -232,11 +249,18 @@ namespace IMS
             numInitialQuantity.Value = product.Quantity;
             numMinimumStock.Value = product.MinimumStock;
 
+            ApplyRolePermissions();
             MessageBox.Show("Product details loaded into the form.");
         }
 
         private async void btnDeleteProduct_Click(object? sender, EventArgs e)
         {
+            if (!_apiClient.IsAdmin)
+            {
+                MessageBox.Show("Only admin can delete products.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             if (lvProducts.SelectedItems.Count == 0)
             {
                 MessageBox.Show("Please select a product to delete.");
@@ -350,6 +374,7 @@ namespace IMS
             _productBeingEdited = null;
             btnAddProduct.Text = "Add Product";
             lvProducts.SelectedItems.Clear();
+            ApplyRolePermissions();
         }
 
         private void btnBackToDashboard_Click(object sender, EventArgs e)
@@ -364,11 +389,15 @@ namespace IMS
                 return;
             }
 
+            bool canEditPrices = _apiClient.IsAdmin || _productBeingEdited == null;
+
             btnAddProduct.Enabled = !busy;
             btnEditProduct.Enabled = !busy;
-            btnDeleteProduct.Enabled = !busy;
+            btnDeleteProduct.Enabled = !busy && _apiClient.IsAdmin;
             btnClear.Enabled = !busy;
             btnBackToDashboard.Enabled = !busy;
+            numPurchaseCost.Enabled = !busy && canEditPrices;
+            numSellingPrice.Enabled = !busy && canEditPrices;
 
             Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
         }

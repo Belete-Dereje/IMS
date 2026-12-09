@@ -1,61 +1,99 @@
-# Inventory Management System (IMS)
+﻿# Inventory Management System (IMS)
 
-A desktop inventory management application built with C# and Windows Forms for tracking products, suppliers, categories, stock movements, and reports.
+A Windows desktop inventory management system built with C# WinForms and an ASP.NET Core Web API backend.
 
-## Features
+## What it does
 
-- Product management with stock quantity and minimum stock alerts
-- Category management
-- Supplier management
-- Stock-in and stock-out transactions
-- Dashboard summary cards and low-stock monitoring
-- Transaction history and reporting
-- Windows Forms-based user interface
+- User registration and login (JWT-based authentication)
+- Product management (code, name, category, unit, supplier, buying/selling price, quantity, minimum stock)
+- Category and supplier management
+- Stock In (receive stock, select supplier, update buying price)
+- Stock Out (issue/sell stock, records profit)
+- Transaction history and reports (stock status, low stock, stock in/out history)
+- Dashboard summary (totals, today''s transactions, low-stock items)
 
-## Demo Video
-click on the video to watch the demo
+## Architecture
 
-<p align="center">
-  <a href="https://youtu.be/52ZLYhCdoaI" target="_blank" rel="noopener noreferrer">
-    <img src="https://img.youtube.com/vi/52ZLYhCdoaI/maxresdefault.jpg" alt="IMS demo video preview" width="800" />
-  </a>
-</p>
+The solution has 3 projects:
 
-## Project Overview
+- `IMS.Desktop` - WinForms client (`net10.0-windows`). Calls the API via `HttpClient`.
+- `IMS.API` - ASP.NET Core Web API (`net10.0`). Handles business rules, auth, and data access.
+- `IMS.Data` - EF Core data layer (`net10.0`) with entities, `AppDbContext`, and migrations.
 
-This project is designed for small businesses that need a simple way to manage inventory and monitor stock movement. It includes the main user management flow, inventory dashboard, product controls, and reporting screens.
+Data is stored in SQL Server through Entity Framework Core (not in-memory).
 
-## Technology Stack
+## Tech Stack
 
-- C#
-- .NET Windows Forms
-- Visual Studio Windows Forms Designer
+- C# / .NET 10
+- Windows Forms (desktop UI)
+- ASP.NET Core Web API + JWT Bearer authentication
+- Entity Framework Core + SQL Server
+- Swagger/OpenAPI (development)
 
 ## Project Structure
 
-- `Program.cs` – application entry point
-- `DashboardForm.cs` – main dashboard screen
-- `ProductsForm.cs` – product management
-- `CatagoriesForm.cs` – category management
-- `SuppliersForm.cs` – supplier management
-- `StockInForm.cs` – stock-in entries
-- `StockOutForm.cs` – stock-out entries
-- `TransactionsForm.cs` – transaction history
-- `ReportsForm.cs` – reports and summary views
-- `InventoryData.cs` – in-memory data store
-- `SYSTEM_DOCUMENTATION.md` – technical documentation
+```text
+IMS.sln
+IMS.API/        API controllers, DTOs, services, auth, Program.cs
+IMS.Data/       Entities, DbContext, migrations
+IMS.Desktop/    WinForms screens, ApiClient, DTO models, appsettings.json
+```
 
 ## Getting Started
 
-1. Open the project in Visual Studio.
-2. Restore NuGet packages if needed.
-3. Set the project to build for Windows.
-4. Run the application.
+### Prerequisites
 
-## Documentation
+- .NET 10 SDK
+- SQL Server (local instance, e.g. `localhost\SQLEXPRESS`)
 
-For more technical details about the system architecture, data model, and application flow, see [SYSTEM_DOCUMENTATION.md](SYSTEM_DOCUMENTATION.md).
+### 1. Configure the API
+
+Create `IMS.API/appsettings.Local.json` (this file is ignored by git). You can copy from `IMS.API/appsettings.Local.example.json` and set your values:
+
+```json
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Server=localhost\\SQLEXPRESS;Database=IMSDB;Integrated Security=True;MultipleActiveResultSets=True;Encrypt=True;TrustServerCertificate=True;"
+  },
+  "Jwt": {
+    "Key": "REPLACE_WITH_A_LONG_SECRET_KEY_AT_LEAST_32_CHARS",
+    "Issuer": "IMS.API",
+    "Audience": "IMS.Clients",
+    "ExpireMinutes": 120
+  }
+}
+```
+
+### 2. Apply database migrations
+
+```powershell
+dotnet ef database update --project IMS.Data --startup-project IMS.API
+```
+
+### 3. Run the API
+
+```powershell
+dotnet run --project IMS.API
+```
+
+### 4. Run the desktop app
+
+Set the API URL in `IMS.Desktop/appsettings.json` if needed (default: `https://localhost:7072/`), then run:
+
+```powershell
+dotnet run --project IMS.Desktop
+```
+
+## Roles / Access
+
+- Users can register and log in from the desktop app.
+- Newly registered accounts are created as `Employee`.
+- `Admin` users must be inserted manually into the database.
+- Admin-only actions: delete products, delete categories, and change buying/selling prices when updating a product.
+- Employees can add products (including initial prices), but cannot change buying/selling prices later.
+- Stock In allows entering/updating buying price; selling price is managed on the Product screen.
 
 ## Notes
 
-This application currently uses in-memory data storage, so data is reset when the program closes.
+- `appsettings.Local.json` and local build outputs (`bin/`, `obj/`) are ignored by git.
+- For technical details, see [SYSTEM_DOCUMENTATION.md](SYSTEM_DOCUMENTATION.md).

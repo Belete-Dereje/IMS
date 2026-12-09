@@ -1,4 +1,4 @@
-using IMS.API.DTOs.Transactions;
+﻿using IMS.API.DTOs.Transactions;
 using IMS.API.Interfaces;
 using IMS.Data.Context;
 using IMS.Data.Entities;
@@ -8,95 +8,76 @@ namespace IMS.API.Services;
 
 public class StockTransactionService : IStockTransactionService
 {
+    private const string TypeStockIn = "Stock In";
+    private const string TypeStockOut = "Stock Out";
+
     private readonly AppDbContext _db;
 
     public StockTransactionService(AppDbContext db) => _db = db;
 
-    public Task<(StockTransactionResponseDto? Result, string? Error)> StockInAsync(StockMovementRequestDto dto, int? userId) =>
-        MoveStockAsync(dto, userId, "StockIn");
+    public Task<(StockTransactionResponseDto? Result, string? Error)> StockInAsync(StockInRequestDto dto, int? userId) =>
+        MoveStockAsync(dto.ProductId, dto.Quantity, dto.SupplierId, dto.BuyingPrice, dto.Notes, userId, TypeStockIn);
 
-    public Task<(StockTransactionResponseDto? Result, string? Error)> StockOutAsync(StockMovementRequestDto dto, int? userId) =>
-        MoveStockAsync(dto, userId, "StockOut");
+    public Task<(StockTransactionResponseDto? Result, string? Error)> StockOutAsync(StockOutRequestDto dto, int? userId) =>
+        MoveStockAsync(dto.ProductId, dto.Quantity, null, dto.UnitPriceOrCost, dto.Notes, userId, TypeStockOut);
 
     private async Task<(StockTransactionResponseDto? Result, string? Error)> MoveStockAsync(
-        StockMovementRequestDto dto, int? userId, string type)
+        int productId, int quantity, int? supplierId, decimal? unitPriceOrCost, string? notes, int? userId, string type)
     {
-        if (dto.Quantity <= 0)
+        if (quantity <= 0)
             return (null, "Quantity must be greater than zero.");
 
         await using var dbTransaction = await _db.Database.BeginTransactionAsync();
 
         var product = await _db.Products
-            .FirstOrDefaultAsync(p => p.Id == dto.ProductId && p.IsActive);
+            .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive);
 
         if (product is null)
             return (null, "Product was not found or is inactive.");
 
-        if (type == "StockOut" && product.Quantity < dto.Quantity)
-            return (null, $"Insufficient stock. Available: {product.Quantity}, requested: {dto.Quantity}.");
+        if (type == TypeStockOut && product.Quantity < quantity)
+            return (null, $"Insufficient stock. Available: {product.Quantity}, requested: {quantity}.");
 
-        if (dto.SupplierId.HasValue &&
-            !await _db.Suppliers.AnyAsync(s => s.Id == dto.SupplierId.Value && s.IsActive))
+        if (type == TypeStockIn && (long)product.Quantity + quantity > int.MaxValue)
+            return (null, "Resulting stock quantity exceeds the supported maximum.");
+
+        if (supplierId.HasValue &&
+            !await _db.Suppliers.AnyAsync(s => s.Id == supplierId.Value && s.IsActive))
             return (null, "Supplier was not found or is inactive.");
 
-        product.Quantity = type == "StockIn"
-            ? checked(product.Quantity + dto.Quantity)
-            : product.Quantity - dto.Quantity;
+        decimal effectivePurchaseCost = (type == TypeStockIn && unitPriceOrCost.HasValue)
+            ? unitPriceOrCost.Value
+            : product.PurchaseCost;
 
-        decimal unitValue = dto.UnitPriceOrCost ??
-            (type == "StockIn" ? product.PurchaseCost : product.SellingPrice);
+        if (product.SellingPrice < effectivePurchaseCost)
+        {
+            return (null, "Selling price cannot be less than buying price.");
+        }
+
+        if (type == TypeStockIn && unitPriceOrCost.HasValue)
+        {
+            product.PurchaseCost = unitPriceOrCost.Value;
+        }
+
+        product.Quantity = type == TypeStockIn
+            ? product.Quantity + quantity
+            : product.Quantity - quantity;
+
+        decimal unitValue = type == TypeStockIn
+            ? (unitPriceOrCost ?? product.PurchaseCost)
+            : product.SellingPrice;
 
         var entity = new StockTransaction
         {
             ProductId = product.Id,
-            SupplierId = type == "StockIn" ? dto.SupplierId : null,
+            SupplierId = type == TypeStockIn ? supplierId : null,
             TransactionType = type,
-            Quantity = dto.Quantity,
+            Quantity = quantity,
             UnitPriceOrCost = unitValue,
-            Profit = type == "StockOut"
-                ? (product.SellingPrice - product.PurchaseCost) * dto.Quantity
+            Profit = type == TypeStockOut
+                ? (unitValue - product.PurchaseCost) * quantity
                 : 0m,
-            Notes = dto.Notes?.Trim() ?? string.Empty,
-            TransactionDate = DateTime.UtcNow,
-            CreatedByUserId = userId
-        };
-
-        _db.StockTransactions.Add(entity);
-        await _db.SaveChangesAsync();
-        await dbTransaction.CommitAsync();
-
-        return (await ToResponseAsync(entity.Id), null);
-    }
-
-    public async Task<(StockTransactionResponseDto? Result, string? Error)> AdjustAsync(
-        StockAdjustmentRequestDto dto, int? userId)
-    {
-        if (dto.QuantityChange == 0)
-            return (null, "QuantityChange cannot be zero.");
-
-        await using var dbTransaction = await _db.Database.BeginTransactionAsync();
-
-        var product = await _db.Products
-            .FirstOrDefaultAsync(p => p.Id == dto.ProductId && p.IsActive);
-
-        if (product is null)
-            return (null, "Product was not found or is inactive.");
-
-        long newQuantity = (long)product.Quantity + dto.QuantityChange;
-        if (newQuantity < 0)
-            return (null, $"Adjustment would make stock negative. Available: {product.Quantity}.");
-        if (newQuantity > int.MaxValue)
-            return (null, "Adjusted quantity exceeds the supported maximum.");
-
-        product.Quantity = (int)newQuantity;
-        var entity = new StockTransaction
-        {
-            ProductId = product.Id,
-            TransactionType = "Adjustment",
-            Quantity = dto.QuantityChange,
-            UnitPriceOrCost = product.PurchaseCost,
-            Profit = 0m,
-            Notes = dto.Reason.Trim(),
+            Notes = notes?.Trim() ?? string.Empty,
             TransactionDate = DateTime.UtcNow,
             CreatedByUserId = userId
         };
@@ -121,13 +102,27 @@ public class StockTransactionService : IStockTransactionService
             query = query.Where(t => t.ProductId == productId.Value);
 
         if (!string.IsNullOrWhiteSpace(type))
-            query = query.Where(t => t.TransactionType == type.Trim());
+        {
+            string trimmed = type.Trim();
+            string compact = trimmed.Replace(" ", "");
+            query = query.Where(t => t.TransactionType == trimmed || t.TransactionType == compact);
+        }
 
         if (from.HasValue)
             query = query.Where(t => t.TransactionDate >= from.Value);
 
         if (to.HasValue)
-            query = query.Where(t => t.TransactionDate <= to.Value);
+        {
+            if (to.Value.TimeOfDay == TimeSpan.Zero)
+            {
+                DateTime nextDay = to.Value.Date.AddDays(1);
+                query = query.Where(t => t.TransactionDate < nextDay);
+            }
+            else
+            {
+                query = query.Where(t => t.TransactionDate <= to.Value);
+            }
+        }
 
         var rows = await query.OrderByDescending(t => t.TransactionDate)
             .ThenByDescending(t => t.Id)

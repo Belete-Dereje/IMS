@@ -1,4 +1,4 @@
-using System.IdentityModel.Tokens.Jwt;
+﻿using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using IMS.API.DTOs;
@@ -23,7 +23,6 @@ namespace IMS.API.Services
             _configuration = configuration;
         }
 
-        // Register a new user
         public async Task<AuthResponseDto?> RegisterAsync(RegisterDto dto)
         {
             string username = dto.Username.Trim();
@@ -36,14 +35,11 @@ namespace IMS.API.Services
                 return null;
             }
 
-            // First user becomes Admin if none exist; all subsequent public registrations are Employee.
-            bool hasAnyUsers = await _context.Users.AnyAsync();
-
             var user = new User
             {
                 Username = username,
                 FullName = dto.FullName.Trim(),
-                Role = hasAnyUsers ? "Employee" : "Admin",
+                Role = "Employee",
                 IsActive = true
             };
 
@@ -55,7 +51,6 @@ namespace IMS.API.Services
             return GenerateAuthResponse(user);
         }
 
-        // Login an existing user
         public async Task<AuthResponseDto?> LoginAsync(LoginDto dto)
         {
             string username = dto.Username.Trim();
@@ -75,36 +70,6 @@ namespace IMS.API.Services
             }
 
             return GenerateAuthResponse(user);
-        }
-
-        // Seed default admin account if configured and Users table is empty
-        public async Task SeedDefaultAdminAsync()
-        {
-            if (await _context.Users.AnyAsync())
-            {
-                return;
-            }
-
-            string? adminUsername = _configuration["SeedAdmin:Username"];
-            string? adminPassword = _configuration["SeedAdmin:Password"];
-
-            if (string.IsNullOrWhiteSpace(adminUsername) || string.IsNullOrWhiteSpace(adminPassword))
-            {
-                return;
-            }
-
-            var admin = new User
-            {
-                Username = adminUsername.Trim(),
-                FullName = _configuration["SeedAdmin:FullName"] ?? "System Administrator",
-                Role = "Admin",
-                IsActive = true
-            };
-
-            admin.PasswordHash = _passwordHasher.HashPassword(admin, adminPassword);
-
-            _context.Users.Add(admin);
-            await _context.SaveChangesAsync();
         }
 
         private AuthResponseDto GenerateAuthResponse(User user)

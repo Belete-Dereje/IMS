@@ -1,92 +1,147 @@
-﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
-using System.Text;
-using System.Windows.Forms;
+﻿using IMS.Desktop.Models;
+using IMS.Desktop.Services;
 
 namespace IMS
 {
     public partial class StockInForm : Form
     {
-        public StockInForm()
+        private readonly ApiClient _apiClient;
+        private readonly List<ProductDto> _products = new();
+        private readonly List<SupplierDto> _suppliers = new();
+
+        public StockInForm() : this(new ApiClient())
+        {
+        }
+
+        public StockInForm(ApiClient apiClient)
         {
             InitializeComponent();
-
-            cmbProduct.DisplayMember = "ProductName";
-            cmbProduct.ValueMember = "ProductCode";
-            cmbProduct.DataSource = InventoryData.Products;
-
-            // Load suppliers
-            cmbSupplier.DisplayMember = "SupplierName";
-            cmbSupplier.ValueMember = "SupplierCode";
-            cmbSupplier.DataSource = InventoryData.Suppliers;
+            _apiClient = apiClient;
         }
 
-        private void StockInForm_Load(object sender, EventArgs e)
+        private async void StockInForm_Load(object sender, EventArgs e)
         {
-
+            await LoadDataAsync();
         }
 
-        private void btnStockIn_Click(object sender, EventArgs e)
+        private async Task LoadDataAsync()
         {
-            // Check that a product is selected
-            if (cmbProduct.SelectedItem == null)
+            SetBusy(true);
+            try
+            {
+                Task<List<ProductDto>> productsTask = _apiClient.GetProductsAsync();
+                Task<List<SupplierDto>> suppliersTask = _apiClient.GetSuppliersAsync();
+                await Task.WhenAll(productsTask, suppliersTask);
+
+                _products.Clear();
+                _products.AddRange(await productsTask);
+
+                _suppliers.Clear();
+                _suppliers.AddRange(await suppliersTask);
+
+                cmbProduct.DataSource = null;
+                cmbProduct.DisplayMember = nameof(ProductDto.ProductName);
+                cmbProduct.ValueMember = nameof(ProductDto.Id);
+                cmbProduct.DataSource = _products;
+                cmbProduct.SelectedIndex = _products.Count > 0 ? 0 : -1;
+
+                cmbSupplier.DataSource = null;
+                cmbSupplier.DisplayMember = nameof(SupplierDto.SupplierName);
+                cmbSupplier.ValueMember = nameof(SupplierDto.Id);
+                cmbSupplier.DataSource = _suppliers;
+                cmbSupplier.SelectedIndex = _suppliers.Count > 0 ? 0 : -1;
+
+                UpdateBuyingPriceFromProduct();
+            }
+            catch (Exception ex)
+            {
+                ApiErrorDialog.Show("load products and suppliers", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private void cmbProduct_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            UpdateBuyingPriceFromProduct();
+        }
+
+        private void UpdateBuyingPriceFromProduct()
+        {
+            if (cmbProduct.SelectedItem is ProductDto product)
+            {
+                numBuyingPrice.Value = product.PurchaseCost;
+            }
+        }
+
+        private async void btnStockIn_Click(object sender, EventArgs e)
+        {
+            if (cmbProduct.SelectedItem is not ProductDto product)
             {
                 MessageBox.Show("Please select a product.");
                 return;
             }
 
-            // Get the selected product
-            Product product = (Product)cmbProduct.SelectedItem;
-            // Check that a supplier is selected
-            if (cmbSupplier.SelectedItem == null)
+            if (cmbSupplier.SelectedItem is not SupplierDto supplier)
             {
                 MessageBox.Show("Please select a supplier.");
                 return;
             }
 
-            // Get the selected supplier
-            Supplier supplier = (Supplier)cmbSupplier.SelectedItem;
-
-            // Get the quantity to add
             int quantityToAdd = (int)numQuantity.Value;
-
-            // Check that the new quantity will not exceed the limit
-            if (product.Quantity > 1000000 - quantityToAdd)
+            if (quantityToAdd <= 0)
             {
-                MessageBox.Show("The resulting quantity is too large.");
+                MessageBox.Show("Quantity must be greater than zero.");
                 return;
             }
 
-            // Increase the product quantity
-            product.Quantity = product.Quantity + quantityToAdd;
-
-            // Create a stock receipt record
-            StockTransaction transaction = new StockTransaction
+            if (numBuyingPrice.Value > product.SellingPrice)
             {
-                ProductCode = product.ProductCode,
-                ProductName = product.ProductName,
-                SupplierCode = supplier.SupplierCode,
-                TransactionType = "Stock In",
-                Quantity = quantityToAdd,
+                MessageBox.Show("Buying price cannot be greater than selling price.");
+                return;
+            }
 
-                Notes = txtNotes.Text.Trim(),
-                TransactionDate = DateTime.Now
-            };
+            SetBusy(true);
+            try
+            {
+                var request = new StockInRequestDto
+                {
+                    ProductId = product.Id,
+                    SupplierId = supplier.Id,
+                    Quantity = quantityToAdd,
+                    BuyingPrice = numBuyingPrice.Value,
+                    Notes = txtNotes.Text.Trim()
+                };
 
-            // Save the transaction in shared memory
-            InventoryData.StockTransactions.Add(transaction);
+                await _apiClient.StockInAsync(request);
 
-            // Show a confirmation message
-            MessageBox.Show(
-                "Stock received successfully!",
-                "Success");
+                MessageBox.Show("Stock received successfully!", "Success");
+                numQuantity.Value = 1;
+                txtNotes.Clear();
+                await LoadDataAsync();
+            }
+            catch (Exception ex)
+            {
+                ApiErrorDialog.Show("record the stock-in transaction", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
 
-            // Reset the quantity and notes fields
-            numQuantity.Value = 1;
-            txtNotes.Clear();
+        private void SetBusy(bool busy)
+        {
+            if (IsDisposed) return;
+            btnStockIn.Enabled = !busy;
+            cmbProduct.Enabled = !busy;
+            cmbSupplier.Enabled = !busy;
+            numQuantity.Enabled = !busy;
+            numBuyingPrice.Enabled = !busy;
+            txtNotes.Enabled = !busy;
+            Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
         }
     }
 }

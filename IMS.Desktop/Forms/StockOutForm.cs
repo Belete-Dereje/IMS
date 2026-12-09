@@ -1,81 +1,115 @@
-﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
-using System.Text;
-using System.Windows.Forms;
+﻿using IMS.Desktop.Models;
+using IMS.Desktop.Services;
 
 namespace IMS
 {
     public partial class StockOutForm : Form
     {
-        public StockOutForm()
-        {
-            InitializeComponent();
+        private readonly ApiClient _apiClient;
+        private readonly List<ProductDto> _products = new();
 
-            // Load available products
-            cmbProduct.DisplayMember = "ProductName";
-            cmbProduct.ValueMember = "ProductCode";
-            cmbProduct.DataSource = InventoryData.Products;
+        public StockOutForm() : this(new ApiClient())
+        {
         }
 
-        private void btnStockOut_Click(object sender, EventArgs e)
+        public StockOutForm(ApiClient apiClient)
         {
-            // Check whether a product is selected
-            if (cmbProduct.SelectedItem == null)
+            InitializeComponent();
+            _apiClient = apiClient;
+            Load += StockOutForm_Load;
+        }
+
+        private async void StockOutForm_Load(object? sender, EventArgs e)
+        {
+            await LoadProductsAsync();
+        }
+
+        private async Task LoadProductsAsync()
+        {
+            SetBusy(true);
+            try
+            {
+                var products = await _apiClient.GetProductsAsync();
+                _products.Clear();
+                _products.AddRange(products);
+
+                cmbProduct.DataSource = null;
+                cmbProduct.DisplayMember = nameof(ProductDto.ProductName);
+                cmbProduct.ValueMember = nameof(ProductDto.Id);
+                cmbProduct.DataSource = _products.ToList();
+                cmbProduct.SelectedIndex = _products.Count > 0 ? 0 : -1;
+
+                if (_products.Count == 0)
+                {
+                    MessageBox.Show("No products found. Please add a product first.", "Stock Out", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+            catch (Exception ex)
+            {
+                ApiErrorDialog.Show("load products", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private async void btnStockOut_Click(object sender, EventArgs e)
+        {
+            if (cmbProduct.SelectedItem is not ProductDto product)
             {
                 MessageBox.Show("Please select a product.");
                 return;
             }
 
-            // Get the selected product
-            Product product = (Product)cmbProduct.SelectedItem;
-
-            // Get the quantity to remove
             int quantityToRemove = (int)numQuantity.Value;
-
-            // Check whether enough stock is available
-            if (quantityToRemove > product.Quantity)
+            if (quantityToRemove <= 0)
             {
-                MessageBox.Show(
-                    "Not enough stock available. Current quantity: "
-                    + product.Quantity);
-
+                MessageBox.Show("Quantity must be greater than zero.");
                 return;
             }
 
-            // Reduce the product quantity
-            product.Quantity = product.Quantity - quantityToRemove;
-
-            // Create a stock transaction record
-            StockTransaction transaction = new StockTransaction
+            if (quantityToRemove > product.Quantity)
             {
-                ProductCode = product.ProductCode,
-                ProductName = product.ProductName,
-                SupplierCode = "",
-                TransactionType = "Stock Out",
-                Quantity = quantityToRemove,
+                MessageBox.Show("Not enough stock available. Current quantity: " + product.Quantity);
+                return;
+            }
 
-                // Profit earned = (selling price - purchase cost) x quantity sold
-                Profit = (product.SellingPrice - product.PurchaseCost)
-                         * quantityToRemove,
+            SetBusy(true);
+            try
+            {
+                var request = new StockOutRequestDto
+                {
+                    ProductId = product.Id,
+                    Quantity = quantityToRemove,
+                    Notes = txtNotes.Text.Trim()
+                };
 
-                Notes = txtNotes.Text.Trim(),
-                TransactionDate = DateTime.Now
-            };
+                await _apiClient.StockOutAsync(request);
 
-            // Save the transaction
-            InventoryData.StockTransactions.Add(transaction);
+                MessageBox.Show("Stock removed successfully!", "Success");
+                numQuantity.Value = 1;
+                txtNotes.Clear();
+                await LoadProductsAsync();
+            }
+            catch (Exception ex)
+            {
+                ApiErrorDialog.Show("record the stock-out transaction", ex);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
 
-            // Show confirmation
-            MessageBox.Show(
-                "Stock removed successfully!",
-                "Success");
-
-            // Clear the input fields
-            numQuantity.Value = 1;
-            txtNotes.Clear();
+        private void SetBusy(bool busy)
+        {
+            if (IsDisposed) return;
+            btnStockOut.Enabled = !busy;
+            cmbProduct.Enabled = !busy;
+            numQuantity.Enabled = !busy;
+            txtNotes.Enabled = !busy;
+            Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
         }
     }
 }

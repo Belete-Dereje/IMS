@@ -1,4 +1,4 @@
-using IMS.Desktop.Models;
+﻿using IMS.Desktop.Models;
 using IMS.Desktop.Services;
 
 namespace IMS
@@ -21,7 +21,13 @@ namespace IMS
 
         private async void CatagoriesForm_Load(object? sender, EventArgs e)
         {
+            ApplyRolePermissions();
             await LoadCategoriesAsync();
+        }
+
+        private void ApplyRolePermissions()
+        {
+            btnDeleteCategory.Enabled = _apiClient.IsAdmin;
         }
 
         private async Task LoadCategoriesAsync()
@@ -55,9 +61,8 @@ namespace IMS
 
             foreach (CategoryDto category in _categories)
             {
-                if (category.Name.IndexOf(
-                        searchText,
-                        StringComparison.OrdinalIgnoreCase) < 0)
+                if (!string.IsNullOrWhiteSpace(searchText) &&
+                    category.Name.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     continue;
                 }
@@ -71,28 +76,21 @@ namespace IMS
             }
         }
 
-        private void txtSearchCategories_TextChanged(object sender, EventArgs e)
-        {
-            RefreshCategoryList();
-        }
-
         private async void btnAddCategory_Click(object? sender, EventArgs e)
         {
-            string categoryName = txtCategoryName.Text.Trim();
+            string newCategory = txtCategoryName.Text.Trim();
 
-            if (categoryName == "")
+            if (newCategory == "")
             {
                 MessageBox.Show("Please enter a category name.");
                 return;
             }
 
-            bool alreadyExists = _categories.Any(category =>
+            bool categoryExists = _categories.Any(category =>
                 category.Id != _categoryBeingEdited?.Id &&
-                category.Name.Equals(
-                    categoryName,
-                    StringComparison.OrdinalIgnoreCase));
+                category.Name.Equals(newCategory, StringComparison.OrdinalIgnoreCase));
 
-            if (alreadyExists)
+            if (categoryExists)
             {
                 MessageBox.Show("This category already exists.");
                 return;
@@ -102,16 +100,18 @@ namespace IMS
 
             try
             {
-                var request = new SaveCategoryDto { Name = categoryName };
+                var request = new SaveCategoryDto
+                {
+                    Name = newCategory
+                };
+
+                bool isUpdating = _categoryBeingEdited != null;
 
                 if (_categoryBeingEdited == null)
                 {
                     CategoryDto created = await _apiClient.CreateCategoryAsync(request);
                     _categories.Add(created);
-
-                    MessageBox.Show(
-                        "Category added successfully!",
-                        "Inventory Management System");
+                    MessageBox.Show("Category added successfully.");
                 }
                 else
                 {
@@ -127,13 +127,11 @@ namespace IMS
                         _categories[index] = updated;
                     }
 
-                    MessageBox.Show(
-                        "Category updated successfully!",
-                        "Inventory Management System");
+                    MessageBox.Show("Category updated successfully.");
                 }
 
-                ClearCategoryForm();
                 RefreshCategoryList();
+                ClearCategoryForm();
             }
             catch (Exception ex)
             {
@@ -145,19 +143,6 @@ namespace IMS
             }
         }
 
-        private void btnClearCategory_Click(object sender, EventArgs e)
-        {
-            ClearCategoryForm();
-        }
-
-        private void ClearCategoryForm()
-        {
-            txtCategoryName.Clear();
-            _categoryBeingEdited = null;
-            btnAddCategory.Text = "Add Category";
-            lvCategories.SelectedItems.Clear();
-        }
-
         private void btnEditCategory_Click(object sender, EventArgs e)
         {
             if (lvCategories.SelectedItems.Count == 0)
@@ -166,26 +151,34 @@ namespace IMS
                 return;
             }
 
-            if (lvCategories.SelectedItems[0].Tag is not CategoryDto category)
+            if (lvCategories.SelectedItems[0].Tag is not CategoryDto selectedCategory)
             {
                 MessageBox.Show("Category not found.");
                 return;
             }
 
-            txtCategoryName.Text = category.Name;
-            _categoryBeingEdited = category;
+            txtCategoryName.Text = selectedCategory.Name;
+            _categoryBeingEdited = selectedCategory;
             btnAddCategory.Text = "Update Category";
+
+            MessageBox.Show("Category loaded into the form.");
         }
 
         private async void btnDeleteCategory_Click(object? sender, EventArgs e)
         {
-            if (lvCategories.SelectedItems.Count == 0)
+            if (!_apiClient.IsAdmin)
             {
-                MessageBox.Show("Please select a category first.");
+                MessageBox.Show("Only admin can delete categories.", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
-            if (lvCategories.SelectedItems[0].Tag is not CategoryDto category)
+            if (lvCategories.SelectedItems.Count == 0)
+            {
+                MessageBox.Show("Please select a category to delete.");
+                return;
+            }
+
+            if (lvCategories.SelectedItems[0].Tag is not CategoryDto selectedCategory)
             {
                 MessageBox.Show("Category not found.");
                 return;
@@ -206,11 +199,15 @@ namespace IMS
 
             try
             {
-                await _apiClient.DeleteCategoryAsync(category.Id);
+                await _apiClient.DeleteCategoryAsync(selectedCategory.Id);
 
-                _categories.RemoveAll(item => item.Id == category.Id);
+                _categories.RemoveAll(category => category.Id == selectedCategory.Id);
 
-                ClearCategoryForm();
+                if (_categoryBeingEdited?.Id == selectedCategory.Id)
+                {
+                    ClearCategoryForm();
+                }
+
                 RefreshCategoryList();
 
                 MessageBox.Show("Category deleted successfully.");
@@ -223,6 +220,25 @@ namespace IMS
             {
                 SetBusy(false);
             }
+        }
+
+        private void btnClearCategory_Click(object sender, EventArgs e)
+        {
+            ClearCategoryForm();
+        }
+
+        private void ClearCategoryForm()
+        {
+            txtCategoryName.Clear();
+            _categoryBeingEdited = null;
+            btnAddCategory.Text = "Add Category";
+            lvCategories.SelectedItems.Clear();
+            ApplyRolePermissions();
+        }
+
+        private void txtSearchCategories_TextChanged(object sender, EventArgs e)
+        {
+            RefreshCategoryList();
         }
 
         private void btnBackToDashboard_Click(object sender, EventArgs e)
@@ -239,7 +255,7 @@ namespace IMS
 
             btnAddCategory.Enabled = !busy;
             btnEditCategory.Enabled = !busy;
-            btnDeleteCategory.Enabled = !busy;
+            btnDeleteCategory.Enabled = !busy && _apiClient.IsAdmin;
             btnClearCategory.Enabled = !busy;
             btnBackToDashboard.Enabled = !busy;
 

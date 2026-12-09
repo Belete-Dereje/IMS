@@ -96,6 +96,12 @@ namespace IMS.API.Controllers
                 return validationResult;
             }
 
+            bool isAdmin = User.IsInRole("Admin");
+            if (!isAdmin && (dto.PurchaseCost != product.PurchaseCost || dto.SellingPrice != product.SellingPrice))
+            {
+                return Forbid();
+            }
+
             product.ProductCode = dto.ProductCode.Trim();
             product.ProductName = dto.ProductName.Trim();
             product.CategoryId = dto.CategoryId;
@@ -114,6 +120,7 @@ namespace IMS.API.Controllers
 
         // DELETE: api/products/{id}
         [HttpDelete("{id:int}")]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> DeleteProduct(int id)
         {
             var product = await _dbContext.Products.FindAsync(id);
@@ -164,6 +171,14 @@ namespace IMS.API.Controllers
                 return BadRequest(new
                 {
                     message = "Prices, quantity, and minimum stock cannot be negative."
+                });
+            }
+
+            if (dto.SellingPrice < dto.PurchaseCost)
+            {
+                return BadRequest(new
+                {
+                    message = "Selling price cannot be less than buying price."
                 });
             }
 
