@@ -216,6 +216,64 @@ namespace IMS.Desktop.Services
                 ?? new List<StockTransactionDto>();
         }
 
+        // GET: api/Reports/dashboard
+        public async Task<DashboardSummaryDto> GetDashboardSummaryAsync()
+        {
+            var response = await _httpClient.GetAsync("api/Reports/dashboard");
+            await EnsureSuccessWithMessageAsync(response);
+            return await ReadRequiredAsync<DashboardSummaryDto>(response);
+        }
+
+        // GET: api/Reports/low-stock
+        public async Task<List<LowStockItemDto>> GetLowStockItemsAsync()
+        {
+            var response = await _httpClient.GetAsync("api/Reports/low-stock");
+            await EnsureSuccessWithMessageAsync(response);
+
+            return await response.Content.ReadFromJsonAsync<List<LowStockItemDto>>()
+                ?? new List<LowStockItemDto>();
+        }
+
+        // GET: api/Reports/valuation
+        public async Task<List<ValuationItemDto>> GetValuationAsync()
+        {
+            var response = await _httpClient.GetAsync("api/Reports/valuation");
+            await EnsureSuccessWithMessageAsync(response);
+
+            return await response.Content.ReadFromJsonAsync<List<ValuationItemDto>>()
+                ?? new List<ValuationItemDto>();
+        }
+
+        // GET: api/Reports/transactions
+        public async Task<List<StockTransactionDto>> GetTransactionsReportAsync(
+            DateTime? from = null,
+            DateTime? to = null)
+        {
+            var query = new List<string>();
+
+            if (from.HasValue)
+            {
+                query.Add($"from={Uri.EscapeDataString(from.Value.ToString("o"))}");
+            }
+
+            if (to.HasValue)
+            {
+                query.Add($"to={Uri.EscapeDataString(to.Value.ToString("o"))}");
+            }
+
+            string url = "api/Reports/transactions";
+
+            if (query.Count > 0)
+            {
+                url += "?" + string.Join("&", query);
+            }
+
+            var response = await _httpClient.GetAsync(url);
+            await EnsureSuccessWithMessageAsync(response);
+
+            return await response.Content.ReadFromJsonAsync<List<StockTransactionDto>>()
+                ?? new List<StockTransactionDto>();
+        }
         public void Logout()
         {
             CurrentUser = null;

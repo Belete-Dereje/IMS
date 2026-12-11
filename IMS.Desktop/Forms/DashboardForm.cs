@@ -1,4 +1,4 @@
-﻿using IMS.Desktop.Models;
+using IMS.Desktop.Models;
 using IMS.Desktop.Services;
 
 namespace IMS
@@ -84,52 +84,43 @@ namespace IMS
         {
             try
             {
-                Task<List<ProductDto>> productsTask = _apiClient.GetProductsAsync();
-                Task<List<StockTransactionDto>> transactionsTask = _apiClient.GetTransactionsAsync();
-                await Task.WhenAll(productsTask, transactionsTask);
+                Task<DashboardSummaryDto> summaryTask =
+                    _apiClient.GetDashboardSummaryAsync();
 
-                var products = await productsTask;
-                var transactions = await transactionsTask;
+                Task<List<LowStockItemDto>> lowStockTask =
+                    _apiClient.GetLowStockItemsAsync();
 
-                lblProductsCount.Text = products.Count.ToString();
+                await Task.WhenAll(summaryTask, lowStockTask);
 
-                int categoryCount = products
-                    .Select(p => p.CategoryName)
-                    .Where(name => !string.IsNullOrWhiteSpace(name))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Count();
-                lblCategoriesCount.Text = categoryCount.ToString();
+                DashboardSummaryDto summary = await summaryTask;
+                List<LowStockItemDto> lowStockItems = await lowStockTask;
 
-                DateTime todayLocal = DateTime.Today;
-                int todayTransactions = transactions.Count(t => t.TransactionDate.ToLocalTime().Date == todayLocal);
-                lblTransactionsCount.Text = todayTransactions.ToString();
+                lblProductsCount.Text = summary.TotalProducts.ToString();
+                lblCategoriesCount.Text = summary.TotalCategories.ToString();
+                lblTransactionsCount.Text = summary.TodayTransactions.ToString();
+                lblLowStockCount.Text = summary.LowStockProducts.ToString();
 
                 lvLowStockProducts.Items.Clear();
-                int lowStockCount = 0;
-                foreach (ProductDto product in products)
+
+                foreach (LowStockItemDto product in lowStockItems)
                 {
-                    if (product.Quantity <= product.MinimumStock)
-                    {
-                        lowStockCount++;
-                        ListViewItem item = new ListViewItem(product.ProductCode);
-                        item.SubItems.Add(product.ProductName);
-                        item.SubItems.Add(product.Quantity.ToString());
-                        item.SubItems.Add(product.MinimumStock.ToString());
-                        lvLowStockProducts.Items.Add(item);
-                    }
+                    ListViewItem item = new ListViewItem(product.ProductCode);
+                    item.SubItems.Add(product.ProductName);
+                    item.SubItems.Add(product.Quantity.ToString());
+                    item.SubItems.Add(product.MinimumStock.ToString());
+
+                    lvLowStockProducts.Items.Add(item);
                 }
 
-                lblLowStockCount.Text = lowStockCount.ToString();
-                lblLowStockStatus.Text = lowStockCount == 0
+                lblLowStockStatus.Text = lowStockItems.Count == 0
                     ? "No low-stock products found."
-                    : lowStockCount + " product(s) need restocking.";
+                    : lowStockItems.Count + " product(s) need restocking.";
             }
             catch (Exception ex)
             {
                 ApiErrorDialog.Show("refresh the dashboard", ex);
             }
         }
-
         private void btnStockIn_Click(object sender, EventArgs e)
         {
             ShowPage(new StockInForm(_apiClient));

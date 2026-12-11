@@ -1,4 +1,4 @@
-﻿using IMS.Desktop.Models;
+using IMS.Desktop.Models;
 using IMS.Desktop.Services;
 
 namespace IMS
@@ -7,7 +7,10 @@ namespace IMS
     {
         private readonly ApiClient _apiClient;
         private readonly List<ProductDto> _products = new();
-        private readonly List<StockTransactionDto> _transactions = new();
+        private DashboardSummaryDto? _summary;
+        private List<LowStockItemDto> _lowStockItems = new();
+        private List<ValuationItemDto> _valuationItems = new();
+        private List<StockTransactionDto> _transactions = new();
 
         public ReportsForm() : this(new ApiClient())
         {
@@ -36,12 +39,43 @@ namespace IMS
             SetBusy(true);
             try
             {
-                Task<List<ProductDto>> productsTask = _apiClient.GetProductsAsync();
-                Task<List<StockTransactionDto>> transactionsTask = _apiClient.GetTransactionsAsync();
-                await Task.WhenAll(productsTask, transactionsTask);
+                DateTime from = dtpFrom.Value.Date;
+                DateTime to = dtpTo.Value.Date;
+
+                if (cmbReportType.SelectedIndex >= 2 && from > to)
+                {
+                    ValidateDateRange();
+                    return;
+                }
+
+                Task<List<ProductDto>> productsTask =
+                    _apiClient.GetProductsAsync();
+
+                Task<DashboardSummaryDto> summaryTask =
+                    _apiClient.GetDashboardSummaryAsync();
+
+                Task<List<LowStockItemDto>> lowStockTask =
+                    _apiClient.GetLowStockItemsAsync();
+
+                Task<List<ValuationItemDto>> valuationTask =
+                    _apiClient.GetValuationAsync();
+
+                Task<List<StockTransactionDto>> transactionsTask =
+                    _apiClient.GetTransactionsReportAsync(from, to);
+
+                await Task.WhenAll(
+                    productsTask,
+                    summaryTask,
+                    lowStockTask,
+                    valuationTask,
+                    transactionsTask);
 
                 _products.Clear();
                 _products.AddRange(await productsTask);
+
+                _summary = await summaryTask;
+                _lowStockItems = await lowStockTask;
+                _valuationItems = await valuationTask;
 
                 _transactions.Clear();
                 _transactions.AddRange(await transactionsTask);
@@ -135,24 +169,20 @@ namespace IMS
 
         private void UpdateSummary()
         {
-            decimal totalStockValue = 0;
-            int lowStockCount = 0;
+            decimal totalStockValue = _valuationItems.Sum(item => item.TotalValue);
 
-            foreach (ProductDto product in _products)
-            {
-                totalStockValue += product.Quantity * product.PurchaseCost;
-                if (product.Quantity <= product.MinimumStock)
-                {
-                    lowStockCount++;
-                }
-            }
+            lblTotalProductsValue.Text =
+                (_summary?.TotalProducts ?? _products.Count).ToString();
 
-            lblTotalProductsValue.Text = _products.Count.ToString();
-            lblTotalStockValue.Text = totalStockValue.ToString("0.00");
-            lblLowStockValue.Text = lowStockCount.ToString();
-            lblTransactionsValue.Text = _transactions.Count.ToString();
+            lblTotalStockValue.Text =
+                totalStockValue.ToString("0.00");
+
+            lblLowStockValue.Text =
+                (_summary?.LowStockProducts ?? _lowStockItems.Count).ToString();
+
+            lblTransactionsValue.Text =
+                _transactions.Count.ToString();
         }
-
         private void GenerateStockStatusReport()
         {
             SetReportColumns(
@@ -170,13 +200,26 @@ namespace IMS
 
             bool lowStockOnly = cmbReportType.SelectedIndex == 1;
 
+            if (lowStockOnly)
+            {
+                foreach (LowStockItemDto product in _lowStockItems)
+                {
+                    ListViewItem item = new ListViewItem(product.ProductCode);
+                    item.SubItems.Add(product.ProductName);
+                    item.SubItems.Add(product.CategoryName);
+                    item.SubItems.Add(product.Quantity.ToString());
+                    item.SubItems.Add(product.Unit);
+                    item.SubItems.Add(product.MinimumStock.ToString());
+                    item.SubItems.Add("Low Stock");
+                    lvReport.Items.Add(item);
+                }
+
+                return;
+            }
+
             foreach (ProductDto product in _products)
             {
                 bool isLowStock = product.Quantity <= product.MinimumStock;
-                if (lowStockOnly && !isLowStock)
-                {
-                    continue;
-                }
 
                 ListViewItem item = new ListViewItem(product.ProductCode);
                 item.SubItems.Add(product.ProductName);
@@ -188,14 +231,11 @@ namespace IMS
                 lvReport.Items.Add(item);
             }
         }
-
         private void GenerateTransactionReport()
         {
             bool stockInOnly = cmbReportType.SelectedIndex == 2;
             bool stockOutOnly = cmbReportType.SelectedIndex == 3;
 
-            DateTime fromDate = dtpFrom.Value.Date;
-            DateTime toDate = dtpTo.Value.Date.AddDays(1);
 
             if (stockInOnly)
             {
@@ -245,11 +285,6 @@ namespace IMS
             foreach (StockTransactionDto transaction in _transactions)
             {
                 DateTime localDate = transaction.TransactionDate.ToLocalTime();
-                if (localDate < fromDate || localDate >= toDate)
-                {
-                    continue;
-                }
-
                 if (stockInOnly && !string.Equals(transaction.TransactionType, "Stock In", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
@@ -321,3 +356,9 @@ namespace IMS
         }
     }
 }
+
+
+
+
+
+
