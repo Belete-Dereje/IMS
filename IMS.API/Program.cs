@@ -22,6 +22,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IStockTransactionService, StockTransactionService>();
+builder.Services.AddScoped<IReportService, ReportService>();
 
 // Configure JWT authentication
 string jwtKey = builder.Configuration["Jwt:Key"]
